@@ -1,0 +1,60 @@
+info:
+  name: search by items
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/prices"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          "coxa e sobrecoxa de frango",
+          "arroz branco 5kg",
+          "leite integral 1l"
+        ],
+        "search": {
+          "latitude": -29.187964,
+          "longitude": -54.878119,
+          "radius_km": 10,
+          "days": 3
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Queries the Menor Preço (SEFAZ-RS) API once per item in the list.
+
+  - One request, one list of strings: each item becomes **one** call to `GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao` on SEFAZ, in parallel (max 5 at a time, internal to the service).
+  - Item descriptions stay in **Portuguese**: they are searched against the free-text NF-e description from SEFAZ, so an English term returns nothing.
+  - The token comes from the `Authorization: Bearer <jwt>` header (the `gov_token` secret variable of the environment) and is forwarded to SEFAZ; the backend stores nothing. Without a request token it falls back to `SEFAZ_TOKEN` from `.env`, if set.
+  - `search` is optional and dynamic: `latitude`/`longitude` must be sent together, `radius_km` goes from 1 to 100 and `days` from 1 to 30. Omitted fields fall back to Santiago - RS (`-29.187964`/`-54.878119`), 10 km and 3 days. The effective window comes back in the response.
+  - No description normalization, no price comparison between stores and no cache: the response carries SEFAZ's raw payload per item.
+
+  `200` response (one result per item, in the request order):
+
+  ```json
+  {
+    "status": 200,
+    "message": "search completed",
+    "data": {
+      "search": { "latitude": -29.187964, "longitude": -54.878119, "radius_km": 10, "days": 3 },
+      "results": [
+        { "term": "coxa e sobrecoxa de frango", "success": true, "sefaz_status": 200, "data": [ ... ] },
+        { "term": "arroz branco 5kg", "success": false, "sefaz_status": 401, "error": "Authorization has been denied for this request." }
+      ]
+    }
+  }
+  ```
+
+  Request errors: `401` without a token, `400` for an invalid body, an empty list, more than 20 items or an invalid `search` window, `429` when the server's concurrent request limit is reached.
+
+  A failing item does not break the others: the response stays `200` with `"success": false` and the reason in `error`.

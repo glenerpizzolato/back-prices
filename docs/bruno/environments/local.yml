@@ -1,0 +1,7 @@
+name: local
+variables:
+  - name: base_url
+    value: http://localhost:8080
+  - secret: true
+    name: gov_token
+    description: JWT do login Gov.br, sem o prefixo "Bearer"
