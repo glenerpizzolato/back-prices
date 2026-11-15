@@ -1,0 +1,24 @@
+# Go build output
+/server
+/back-prices
+/api
+
+# Air hot reload output
+/tmp/
+build-errors.log
+
+# Go test output
+*.test
+coverage.out
+
+# Environment files
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# AI
+.opencode/
+.planning/
+openspec/
