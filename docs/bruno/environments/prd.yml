@@ -3,6 +3,9 @@ variables:
   - name: base_url
     value: "{{process.env.BASE_URL_PRD}}"
     description: ""
+  - name: sefaz_base_url
+    value: https://mprs.sefaz.rs.gov.br
+    description: Base da API do Menor Preço, usada nas chamadas diretas (pasta sefaz)
   - secret: true
     name: gov_token
     description: JWT do login Gov.br, sem o prefixo "Bearer"

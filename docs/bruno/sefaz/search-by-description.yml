@@ -1,0 +1,56 @@
+info:
+  name: search by description
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{sefaz_base_url}}/API/ConsultaMenorPreco/api/v1/Item/PorDescricao?pesquisa.descricao=coxa&pesquisa.latitude=-29.187964&pesquisa.longitude=-54.878119&pesquisa.nroKmDistancia=10&pesquisa.nroDiaPrz=3&pesquisa.ordenarPor=0&pesquisa.ordem=0"
+  headers:
+    - name: Accept
+      value: application/json, text/plain, */*
+    - name: Origin
+      value: capacitor://localhost
+  params:
+    - name: pesquisa.descricao
+      value: coxa
+      type: query
+    - name: pesquisa.latitude
+      value: "-29.187964"
+      type: query
+    - name: pesquisa.longitude
+      value: "-54.878119"
+      type: query
+    - name: pesquisa.nroKmDistancia
+      value: "10"
+      type: query
+    - name: pesquisa.nroDiaPrz
+      value: "3"
+      type: query
+    - name: pesquisa.ordenarPor
+      value: "0"
+      type: query
+    - name: pesquisa.ordem
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Calls the Menor Preço (SEFAZ-RS) API **directly**, without going through the local `POST /v1/prices`. It is the exact request the backend makes for each item: one description per call, no normalization, no comparison between stores.
+
+  - `Authorization: Bearer {{gov_token}}` is required. The token is the Gov.br JWT, with no `Bearer` prefix in the variable (the folder sets the bearer auth). Without a valid token SEFAZ answers `401 {"message":"Authorization has been denied for this request."}`.
+  - `Accept` mirrors the official app; it is not required for the auth check.
+  - `Origin: capacitor://localhost` **is required** after the token is accepted. Without it the API answers `500` with a generic `[{id,message,field,detail}]` body ("Ocorreu um erro ao processar a ação..."), the same ELMAH wrapper used for server-side crashes. Before authentication the header makes no difference (with or without it the answer is `401`), which is why the first tests missed it.
+  - Prices are not "today's shelf price": they come from NF-e/NFC-e issued inside the `pesquisa.nroDiaPrz` window (1–16 days in the current app version).
+  - `pesquisa.nroKmDistancia` is the radius in km around `latitude`/`longitude`. The values here are Santiago - RS with a 10 km radius.
+  - Only `PorDescricao` is known: `/swagger`, `/help`, `/Item`, `/Item/PorEAN` and `/Estabelecimento/PorRaio` all return `404`.
+  - The response shape is still undocumented: this request is how to capture it with a valid token.
+
+  To get a token without a phone, run `go run ./cmd/govtoken` and paste the result into the `gov_token` secret variable.
