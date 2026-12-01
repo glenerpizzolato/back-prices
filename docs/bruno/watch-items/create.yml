@@ -12,6 +12,7 @@ http:
       {
         "item": "frango",
         "observations": "peito de frango, 1 kg, sem dorsal",
+        "emoji": "🍗",
         "price": 9.00
       }
   auth: inherit
@@ -28,6 +29,7 @@ docs: |-
 
   - `item` (required): the term searched on the Menor Preço API. It stays in **Portuguese**, because it is compared with the free-text NF-e description.
   - `observations` (optional): what the item must be, in free text. It goes to the LLM prompt that filters the offers before the price comparison — e.g. `peito de frango, 1 kg, sem osso e sem pele` discards 700 g packages and cuts with bone. Without observations the filter keeps every offer.
+  - `emoji` (optional, up to 8 characters): the item emoji shown in the Discord alert field, e.g. `🍗`. It is not the alert icon (the embed title keeps its own warning emoji).
   - `price` (required): the target price. The alert fires when the cheapest valid offer is **below** this value.
   - `active` (optional, default `true`): only active items are checked.
 

@@ -19,11 +19,13 @@ var (
 )
 
 // WatchItem is one product the service tracks: the term searched on SEFAZ, the
-// observations used to filter the offers and the price that triggers an alert.
+// observations used to filter the offers, the emoji shown in the alert and the
+// price that triggers it.
 type WatchItem struct {
 	ID            int64      `json:"id"`
 	Item          string     `json:"item"`
 	Observations  string     `json:"observations"`
+	Emoji         string     `json:"emoji"`
 	Price         float64    `json:"price"`
 	Active        bool       `json:"active"`
 	LastPrice     *float64   `json:"last_price,omitempty"`
@@ -33,7 +35,7 @@ type WatchItem struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
-const watchItemColumns = `id, item, observations, price, active, last_price, last_checked_at, last_alerted_at, created_at, updated_at`
+const watchItemColumns = `id, item, observations, emoji, price, active, last_price, last_checked_at, last_alerted_at, created_at, updated_at`
 
 // WatchItems is the Postgres-backed store of watch items.
 type WatchItems struct {
@@ -71,10 +73,10 @@ func (s *WatchItems) Get(ctx context.Context, id int64) (*WatchItem, error) {
 // Create inserts a new watch item and returns it with the generated fields.
 func (s *WatchItems) Create(ctx context.Context, item WatchItem) (*WatchItem, error) {
 	row := s.pool.QueryRowContext(ctx, `
-		INSERT INTO watch_items (item, observations, price, active)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO watch_items (item, observations, emoji, price, active)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING `+watchItemColumns,
-		item.Item, item.Observations, item.Price, item.Active)
+		item.Item, item.Observations, item.Emoji, item.Price, item.Active)
 
 	created, err := scanWatchItem(row)
 	if err != nil {
@@ -90,10 +92,10 @@ func (s *WatchItems) Create(ctx context.Context, item WatchItem) (*WatchItem, er
 func (s *WatchItems) Update(ctx context.Context, id int64, item WatchItem) (*WatchItem, error) {
 	row := s.pool.QueryRowContext(ctx, `
 		UPDATE watch_items
-		SET item = $2, observations = $3, price = $4, active = $5, updated_at = NOW()
+		SET item = $2, observations = $3, emoji = $4, price = $5, active = $6, updated_at = NOW()
 		WHERE id = $1
 		RETURNING `+watchItemColumns,
-		id, item.Item, item.Observations, item.Price, item.Active)
+		id, item.Item, item.Observations, item.Emoji, item.Price, item.Active)
 
 	updated, err := scanWatchItem(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -187,6 +189,7 @@ func scanWatchItem(row scanner) (WatchItem, error) {
 		&item.ID,
 		&item.Item,
 		&item.Observations,
+		&item.Emoji,
 		&item.Price,
 		&item.Active,
 		&lastPrice,

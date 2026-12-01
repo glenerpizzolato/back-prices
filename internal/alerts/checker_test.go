@@ -109,12 +109,16 @@ func float(value float64) *float64 { return &value }
 
 func TestCheckAlertsWhenPriceIsBelowTarget(t *testing.T) {
 	store := &fakeStore{items: []store.WatchItem{
-		{ID: 1, Item: "frango", Observations: "1 kg, sem dorsal", Price: 10},
+		{ID: 1, Item: "frango", Emoji: "🍗", Observations: "1 kg, sem dorsal", Price: 10},
 	}}
 	source := &fakeSource{offers: map[string][]Offer{
 		"frango": {
 			{Description: "frango 700g", Price: 9},
-			{Description: "frango 1kg sem dorsal", Price: 8.5, Market: "Mercado A"},
+			{
+				Description: "frango 1kg sem dorsal", Price: 8.5, Market: "Mercado A",
+				Address: "RUA A, 10, Centro, Santiago/RS", DistanceKm: 1.2,
+				Latitude: -29.1, Longitude: -54.8,
+			},
 		},
 	}}
 	filter := &fakeFilter{}
@@ -129,8 +133,17 @@ func TestCheckAlertsWhenPriceIsBelowTarget(t *testing.T) {
 		t.Fatalf("report = %+v", report)
 	}
 	alert := report.Alerts[0]
-	if alert.Item != "frango" || alert.FoundPrice != 8.5 || alert.TargetPrice != 10 || alert.Market != "Mercado A" {
+	if alert.Item != "frango" || alert.Emoji != "🍗" || alert.Description != "frango 1kg sem dorsal" {
 		t.Errorf("alert = %+v", alert)
+	}
+	if alert.FoundPrice != 8.5 || alert.TargetPrice != 10 || alert.Market != "Mercado A" {
+		t.Errorf("alert price/market = %+v", alert)
+	}
+	if alert.Address != "RUA A, 10, Centro, Santiago/RS" || alert.DistanceKm != 1.2 {
+		t.Errorf("alert location = %+v", alert)
+	}
+	if alert.Latitude != -29.1 || alert.Longitude != -54.8 {
+		t.Errorf("alert coordinates = %f, %f", alert.Latitude, alert.Longitude)
 	}
 	if !report.Notified {
 		t.Error("report should be notified")
@@ -155,8 +168,13 @@ func TestCheckAlertsWhenPriceIsBelowTarget(t *testing.T) {
 	if sent.Level != notify.LevelWarning || len(sent.Fields) != 1 {
 		t.Errorf("notification = %+v", sent)
 	}
-	if sent.Fields[0].Name != "frango" || sent.Fields[0].Value != "R$ 8,50 (alvo R$ 10,00) • Mercado A" {
-		t.Errorf("field = %+v", sent.Fields[0])
+	wantName := "🍗 frango"
+	wantValue := "**frango 1kg sem dorsal**\n" +
+		"R$ 8,50 (alvo R$ 10,00)\n" +
+		"📍 Mercado A • RUA A, 10, Centro, Santiago/RS • 1,2 km\n" +
+		"🗺️ [-29.100000, -54.800000](https://www.google.com/maps?q=-29.100000,-54.800000)"
+	if sent.Fields[0].Name != wantName || sent.Fields[0].Value != wantValue {
+		t.Errorf("field = %+v\nwant name %q\nwant value %q", sent.Fields[0], wantName, wantValue)
 	}
 }
 
@@ -301,6 +319,49 @@ func TestCheckSendsOneSummaryForEveryAlert(t *testing.T) {
 	}
 	if report.Alerts[0].Item != "item-00" {
 		t.Errorf("alerts must follow the item order, got %+v", report.Alerts[0])
+	}
+}
+
+func TestCheckKeepsTheSummaryWithinTheDiscordLimit(t *testing.T) {
+	items := make([]store.WatchItem, 20)
+	offers := make(map[string][]Offer, 20)
+	longDescription := strings.Repeat("ARROZ ", 60)
+
+	for index := range items {
+		item := fmt.Sprintf("item-%02d", index)
+		items[index] = store.WatchItem{ID: int64(index + 1), Item: item, Price: 10}
+		offers[item] = []Offer{{
+			Description: longDescription,
+			Price:       5,
+			Market:      "MERCADO",
+			Address:     "RUA A, 10, CENTRO, Santiago/RS",
+			DistanceKm:  1.2,
+			Latitude:    -29.1,
+			Longitude:   -54.8,
+		}}
+	}
+
+	notifier := &fakeNotifier{enabled: true}
+	report, err := NewChecker(&fakeStore{items: items}, &fakeSource{offers: offers}, &fakeFilter{}, notifier).
+		Check(context.Background(), "token")
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if len(report.Alerts) != 20 {
+		t.Fatalf("alerts = %d, want 20", len(report.Alerts))
+	}
+
+	fields := notifier.sent[0].Fields
+	if last := fields[len(fields)-1]; last.Name != "Outros" {
+		t.Errorf("last field = %+v, want the Outros summary", last)
+	}
+
+	used := 0
+	for _, field := range fields {
+		used += len(field.Name) + len(field.Value) + 2
+	}
+	if used > maxNotificationChars+100 {
+		t.Errorf("fields use %d bytes, over the %d budget", used, maxNotificationChars)
 	}
 }
 

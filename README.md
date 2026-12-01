@@ -49,13 +49,16 @@ Falha em um item não derruba os outros: a resposta continua `200`, com `success
 
 ### Lista monitorada e alertas
 
-Um item monitorado tem três campos de negócio:
+Um item monitorado tem quatro campos de negócio:
 
 | Campo | O que é |
 | --- | --- |
 | `item` | Termo enviado à SEFAZ (em português, porque é comparado com a descrição livre da NF-e). |
 | `observations` | O que o produto precisa ser, em texto livre. Vai para o prompt do LLM. |
+| `emoji` | Emoji do item (opcional, até 8 caracteres), usado no campo do alerta no Discord. Ex.: `🍗` para frango. |
 | `price` | Preço-alvo. O alerta dispara quando o menor preço válido fica **abaixo** dele. |
+
+O `item` é o termo enviado à SEFAZ; as `observations` só filtram o que voltou. A API devolve no máximo as 100 notas mais baratas do termo, então um produto mais caro pode nem aparecer: `item: "frango"` traz empanado, steak, ração e cortes baratos, mas normalmente nenhum peito; para monitorar peito, use `item: "peito de frango"`. Se o filtro descartar tudo (`offers_kept: 0` no log), o item não tem oferta válida e não alerta.
 
 ```
 POST /v1/watch-items/check        (a rota que o scheduler chama, sem header de auth)
@@ -70,7 +73,17 @@ Para cada item ativo:
 3. Compara a oferta válida mais barata com o `price` do item.
 4. Se estiver abaixo do alvo **e** o item ainda não tiver alertado nessa queda, entra no resumo e recebe `last_alerted_at`.
 
-No fim, **um único embed** resume a execução (um campo por item abaixo do alvo, mais a contagem de falhas). Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o alvo ou acima, `last_alerted_at` é limpo — a próxima queda alerta de novo.
+No fim, **um único embed** resume a execução (um campo por item abaixo do alvo, mais a contagem de falhas). Cada campo traz o emoji e o nome do item, a descrição do produto encontrado, o preço, o mercado, o endereço, a distância e um link do Google Maps com as coordenadas:
+
+```
+🍗 frango
+Peito De Frango Kg
+R$ 15,98 (alvo R$ 25,00)
+📍 Adair Carlos Bazana • AV PADRE ASSIS, 60, GASPAR DUTRA, Santiago/RS • 2,8 km
+🗺️ [-29.177915, -54.851890](https://www.google.com/maps?q=-29.177915,-54.851890)
+```
+
+Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o alvo ou acima, `last_alerted_at` é limpo — a próxima queda alerta de novo. O resumo respeita os limites do Discord (25 campos e ~6000 caracteres por embed); se não couber, os últimos itens viram um campo `Outros`.
 
 ```json
 {
@@ -79,7 +92,18 @@ No fim, **um único embed** resume a execução (um campo por item abaixo do alv
   "data": {
     "checked": 2,
     "alerts": [
-      { "item": "arroz", "target_price": 5.5, "found_price": 3.79, "market": "1033 -PGL DISTRIBUICAO DE ALIMENTOS LTDA" }
+      {
+        "item": "arroz",
+        "emoji": "🍚",
+        "description": "ARROZ SAO PEDRO T1 1KG",
+        "target_price": 5.5,
+        "found_price": 3.79,
+        "market": "1033 -PGL DISTRIBUICAO DE ALIMENTOS LTDA",
+        "address": "AV PADRE ASSIS, 60, GASPAR DUTRA, Santiago/RS",
+        "distance_km": 2.78,
+        "latitude": -29.177915,
+        "longitude": -54.85189
+      }
     ],
     "failures": [],
     "notified": true
@@ -128,7 +152,7 @@ cp .env.example .env            # preencha SEFAZ_TOKEN, DEEPSEEK_API_KEY e, se f
 go run ./cmd/api                # http://localhost:8080
 ```
 
-As migrações rodam no start (idempotentes): a tabela `watch_items` é criada se não existir.
+As migrações rodam no start (idempotentes): a tabela `watch_items` é criada se não existir e a coluna `emoji` é adicionada se faltar.
 
 Com hot reload ([air](https://github.com/air-verse/air)):
 
@@ -141,7 +165,7 @@ Se o `air` não estiver instalado: `go install github.com/air-verse/air@latest` 
 ```bash
 curl -X POST http://localhost:8080/v1/watch-items \
   -H 'Content-Type: application/json' \
-  -d '{"item":"frango","observations":"peito de frango, 1 kg, sem osso e sem pele","price":25}'
+  -d '{"item":"frango","observations":"peito de frango, 1 kg, sem osso e sem pele","emoji":"🍗","price":25}'
 
 curl -X POST http://localhost:8080/v1/watch-items/check
 ```

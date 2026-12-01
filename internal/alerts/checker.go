@@ -15,8 +15,14 @@ import (
 	"github.com/glenerpizzolato/lib-core/notify"
 )
 
-// maxNotificationFields is the Discord limit per embed.
-const maxNotificationFields = 25
+const (
+	// maxNotificationFields is the Discord limit per embed.
+	maxNotificationFields = 25
+	// maxNotificationChars keeps the fields under the Discord embed limit
+	// (6000 characters per message), leaving room for title, description and
+	// footer. It counts bytes, so it is conservative for UTF-8 text.
+	maxNotificationChars = 5200
+)
 
 // concurrency caps how many items are checked at the same time, protecting the
 // price source and the LLM from a burst.
@@ -28,6 +34,10 @@ type Offer struct {
 	Price       float64
 	Market      string
 	Unit        string
+	Address     string
+	DistanceKm  float64
+	Latitude    float64
+	Longitude   float64
 }
 
 // PriceSource searches the offers of one item. The token is passed on every
@@ -57,9 +67,15 @@ type ItemStore interface {
 // Alert is one item found below its target price in a run.
 type Alert struct {
 	Item        string  `json:"item"`
+	Emoji       string  `json:"emoji,omitempty"`
+	Description string  `json:"description,omitempty"`
 	TargetPrice float64 `json:"target_price"`
 	FoundPrice  float64 `json:"found_price"`
 	Market      string  `json:"market,omitempty"`
+	Address     string  `json:"address,omitempty"`
+	DistanceKm  float64 `json:"distance_km,omitempty"`
+	Latitude    float64 `json:"latitude,omitempty"`
+	Longitude   float64 `json:"longitude,omitempty"`
 }
 
 // Failure is one item that could not be checked in a run.
@@ -235,9 +251,15 @@ func (c *Checker) checkItem(ctx context.Context, token string, item store.WatchI
 
 	return &Alert{
 		Item:        item.Item,
+		Emoji:       item.Emoji,
+		Description: cheapest.Description,
 		TargetPrice: item.Price,
 		FoundPrice:  cheapest.Price,
 		Market:      cheapest.Market,
+		Address:     cheapest.Address,
+		DistanceKm:  cheapest.DistanceKm,
+		Latitude:    cheapest.Latitude,
+		Longitude:   cheapest.Longitude,
 	}, nil
 }
 
@@ -252,25 +274,38 @@ func (c *Checker) notify(report Report) {
 	}
 
 	fields := make([]notify.Field, 0, limit+1)
+	used := 0
+	truncated := false
 
-	shown := len(report.Alerts)
-	if shown > limit-1 {
-		// The "Outros" field takes the place of the last item.
-		shown = limit - 1
-	}
-	for _, alert := range report.Alerts[:shown] {
-		value := fmt.Sprintf("R$ %s (alvo R$ %s)", formatBRL(alert.FoundPrice), formatBRL(alert.TargetPrice))
-		if alert.Market != "" {
-			value += " • " + alert.Market
+	for _, alert := range report.Alerts {
+		if len(fields) == limit {
+			truncated = true
+			break
 		}
-		fields = append(fields, notify.Field{Name: alert.Item, Value: value})
+
+		name, value := alertField(alert)
+		cost := len(name) + len(value) + 2
+		if used+cost > maxNotificationChars {
+			truncated = true
+			break
+		}
+
+		fields = append(fields, notify.Field{Name: name, Value: value})
+		used += cost
 	}
-	if shown < len(report.Alerts) {
+
+	if truncated {
+		// The "Outros" field takes the place of the last item when the list
+		// does not fit the embed.
+		if len(fields) == limit {
+			fields = fields[:len(fields)-1]
+		}
 		fields = append(fields, notify.Field{
 			Name:  "Outros",
-			Value: fmt.Sprintf("%d itens não listados", len(report.Alerts)-shown),
+			Value: fmt.Sprintf("%d itens não listados", len(report.Alerts)-len(fields)),
 		})
 	}
+
 	if len(report.Failures) > 0 {
 		fields = append(fields, notify.Field{
 			Name:  "Falhas",
@@ -284,6 +319,44 @@ func (c *Checker) notify(report Report) {
 		Level:       notify.LevelWarning,
 		Fields:      fields,
 	})
+}
+
+// alertField builds the Discord field of one alert: the item name with its
+// emoji, the product description, the price and the store location.
+func alertField(alert Alert) (string, string) {
+	name := alert.Item
+	if alert.Emoji != "" {
+		name = alert.Emoji + " " + alert.Item
+	}
+
+	lines := make([]string, 0, 4)
+	if alert.Description != "" {
+		lines = append(lines, "**"+alert.Description+"**")
+	}
+	lines = append(lines, fmt.Sprintf("R$ %s (alvo R$ %s)", formatBRL(alert.FoundPrice), formatBRL(alert.TargetPrice)))
+
+	location := make([]string, 0, 3)
+	if alert.Market != "" {
+		location = append(location, alert.Market)
+	}
+	if alert.Address != "" {
+		location = append(location, alert.Address)
+	}
+	if alert.DistanceKm > 0 {
+		location = append(location, formatKm(alert.DistanceKm))
+	}
+	if len(location) > 0 {
+		lines = append(lines, "📍 "+strings.Join(location, " • "))
+	}
+
+	if alert.Latitude != 0 && alert.Longitude != 0 {
+		lines = append(lines, fmt.Sprintf(
+			"🗺️ [%s](https://www.google.com/maps?q=%.6f,%.6f)",
+			formatCoordinates(alert.Latitude, alert.Longitude), alert.Latitude, alert.Longitude,
+		))
+	}
+
+	return name, strings.Join(lines, "\n")
 }
 
 func cheapestOffer(offers []Offer) (Offer, bool) {
@@ -303,4 +376,14 @@ func cheapestOffer(offers []Offer) (Offer, bool) {
 // formatBRL formats a price the way the alerts read: 24.9 -> "24,90".
 func formatBRL(value float64) string {
 	return strings.ReplaceAll(strconv.FormatFloat(value, 'f', 2, 64), ".", ",")
+}
+
+// formatKm formats the distance the way the alerts read: 2.78 -> "2,8 km".
+func formatKm(value float64) string {
+	return strings.ReplaceAll(strconv.FormatFloat(value, 'f', 1, 64), ".", ",") + " km"
+}
+
+// formatCoordinates keeps six decimals, enough for the storefront.
+func formatCoordinates(latitude, longitude float64) string {
+	return fmt.Sprintf("%.6f, %.6f", latitude, longitude)
 }

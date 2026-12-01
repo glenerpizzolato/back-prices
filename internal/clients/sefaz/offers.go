@@ -36,15 +36,31 @@ type pricePayload struct {
 }
 
 type priceItem struct {
-	Description   string  `json:"texDesc"`
-	Value         float64 `json:"vlrItem"`
-	Discount      float64 `json:"vlrDescItem"`
-	Unit          string  `json:"nomeUnidCom"`
-	Establishment struct {
-		FantasyName string  `json:"nomeFant"`
-		Name        string  `json:"nomeContrib"`
-		DistanceKm  float64 `json:"kmDistancia"`
-	} `json:"estabelecimento"`
+	Description   string        `json:"texDesc"`
+	Value         float64       `json:"vlrItem"`
+	Discount      float64       `json:"vlrDescItem"`
+	Unit          string        `json:"nomeUnidCom"`
+	Establishment establishment `json:"estabelecimento"`
+}
+
+// establishment is the store that issued the receipt. The API repeats the
+// coordinates in two places: the "localizacao" object and the flat
+// nroLatitude/nroLongitude fields.
+type establishment struct {
+	FantasyName string  `json:"nomeFant"`
+	Name        string  `json:"nomeContrib"`
+	Street      string  `json:"nomeLograd"`
+	Number      string  `json:"nroLograd"`
+	District    string  `json:"nomeBairro"`
+	City        string  `json:"nomeMunic"`
+	State       string  `json:"siglaUf"`
+	DistanceKm  float64 `json:"kmDistancia"`
+	Latitude    float64 `json:"nroLatitude"`
+	Longitude   float64 `json:"nroLongitude"`
+	Location    struct {
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+	} `json:"localizacao"`
 }
 
 // PriceSource searches the Menor Preço API for one item and returns its offers.
@@ -93,11 +109,16 @@ func parseOffers(body json.RawMessage) ([]alerts.Offer, error) {
 			continue
 		}
 
+		latitude, longitude := coordinates(item.Establishment)
 		offers = append(offers, alerts.Offer{
 			Description: description,
 			Price:       item.Value,
 			Market:      marketName(item),
 			Unit:        strings.TrimSpace(item.Unit),
+			Address:     marketAddress(item.Establishment),
+			DistanceKm:  item.Establishment.DistanceKm,
+			Latitude:    latitude,
+			Longitude:   longitude,
 		})
 		if len(offers) == maxOffers {
 			break
@@ -112,4 +133,53 @@ func marketName(item priceItem) string {
 		return name
 	}
 	return strings.TrimSpace(item.Establishment.Name)
+}
+
+// marketAddress joins the street, number, district and city/state into one
+// line, skipping whatever the API leaves empty.
+func marketAddress(est establishment) string {
+	street := strings.TrimSpace(est.Street)
+	if number := strings.TrimSpace(est.Number); number != "" && number != "0" {
+		if street == "" {
+			street = number
+		} else {
+			street += ", " + number
+		}
+	}
+
+	parts := make([]string, 0, 3)
+	if street != "" {
+		parts = append(parts, street)
+	}
+	// Some establishments come without a neighborhood and the API puts the
+	// CEP in nomeBairro; showing eight digits as a district only adds noise.
+	if district := strings.TrimSpace(est.District); district != "" && !isDigits(district) {
+		parts = append(parts, district)
+	}
+	if city := strings.TrimSpace(est.City); city != "" {
+		if state := strings.TrimSpace(est.State); state != "" {
+			city += "/" + state
+		}
+		parts = append(parts, city)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func isDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func coordinates(est establishment) (float64, float64) {
+	if est.Location.Latitude != 0 || est.Location.Longitude != 0 {
+		return est.Location.Latitude, est.Location.Longitude
+	}
+	return est.Latitude, est.Longitude
 }

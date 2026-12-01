@@ -11,6 +11,7 @@ http:
     data: |-
       {
         "observations": "coxa e sobrecoxa de frango, pacote de 1 kg",
+        "emoji": "🐔",
         "price": 12.90
       }
   auth: inherit
@@ -20,11 +21,12 @@ settings:
   timeout: 0
   followRedirects: true
   maxRedirects: 5
+  forwardAuthorizationHeader: true
 
 docs: |-
   Updates one watched item. Every field is optional: the omitted ones keep the current value.
 
-  - `item`, `observations`, `price`: same rules as the create call.
+  - `item`, `observations`, `emoji`, `price`: same rules as the create call. An empty `emoji` clears it.
   - `active`: `false` pauses the checks without deleting the item.
 
   Responses: `200` with the updated item, `400` for an invalid body or id, `404` when the id does not exist, `409` when the new `item` collides with another watched item.

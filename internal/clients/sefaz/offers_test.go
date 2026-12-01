@@ -23,9 +23,15 @@ const payloadFixture = `{
   ],
   "itensComAgrupamento": [
     {"texDesc": "ARROZ SAO PEDRO T1 1KG", "vlrItem": 3.79, "vlrDescItem": 0, "nomeUnidCom": "UN",
-     "estabelecimento": {"nomeFant": "1033 -PGL DISTRIBUICAO", "nomeContrib": "PGL LTDA", "kmDistancia": 2.78}},
+     "estabelecimento": {"nomeFant": "1033 -PGL DISTRIBUICAO", "nomeContrib": "PGL LTDA",
+       "nomeLograd": "AV PADRE ASSIS", "nroLograd": "60", "nomeBairro": "GASPAR DUTRA",
+       "nomeMunic": "Santiago", "siglaUf": "RS", "kmDistancia": 2.78,
+       "localizacao": {"latitude": -29.177915, "longitude": -54.85189}}},
     {"texDesc": "ARROZ PRATO FINO T1 1KG", "vlrItem": 5.99, "vlrDescItem": 0.2, "nomeUnidCom": "UN",
-     "estabelecimento": {"nomeFant": null, "nomeContrib": "MERCADO CENTRAL", "kmDistancia": 0.68}}
+     "estabelecimento": {"nomeFant": null, "nomeContrib": "MERCADO CENTRAL",
+       "nomeLograd": "RUA SETE", "nroLograd": "100", "nomeBairro": "CENTRO",
+       "nomeMunic": "Santiago", "siglaUf": "RS", "kmDistancia": 0.68,
+       "nroLatitude": -29.19, "nroLongitude": -54.87}}
   ],
   "menorPreco": 3.79,
   "qtdItens": 2
@@ -46,6 +52,60 @@ func TestParseOffersPrefersTheGroupedList(t *testing.T) {
 	}
 	if offers[1].Market != "MERCADO CENTRAL" {
 		t.Errorf("market fallback = %q, want the contribuinte name", offers[1].Market)
+	}
+	if first.Address != "AV PADRE ASSIS, 60, GASPAR DUTRA, Santiago/RS" || first.DistanceKm != 2.78 {
+		t.Errorf("first location = %+v", first)
+	}
+	if first.Latitude != -29.177915 || first.Longitude != -54.85189 {
+		t.Errorf("first coordinates = %f, %f", first.Latitude, first.Longitude)
+	}
+	if offers[1].Address != "RUA SETE, 100, CENTRO, Santiago/RS" || offers[1].DistanceKm != 0.68 {
+		t.Errorf("second location = %+v", offers[1])
+	}
+	if offers[1].Latitude != -29.19 || offers[1].Longitude != -54.87 {
+		t.Errorf("coordinates fallback = %f, %f", offers[1].Latitude, offers[1].Longitude)
+	}
+}
+
+func TestMarketAddressSkipsMissingParts(t *testing.T) {
+	tests := []struct {
+		name string
+		est  establishment
+		want string
+	}{
+		{
+			name: "street, number and city",
+			est:  establishment{Street: "RUA A", Number: "10", City: "Santiago"},
+			want: "RUA A, 10, Santiago",
+		},
+		{
+			name: "district and city/state",
+			est:  establishment{District: "CENTRO", City: "Santiago", State: "RS"},
+			want: "CENTRO, Santiago/RS",
+		},
+		{
+			name: "number without street",
+			est:  establishment{Number: "10"},
+			want: "10",
+		},
+		{
+			name: "zero number and CEP as district",
+			est:  establishment{Street: "AV X", Number: "0", District: "97700000", City: "Santiago", State: "RS"},
+			want: "AV X, Santiago/RS",
+		},
+		{
+			name: "empty",
+			est:  establishment{},
+			want: "",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := marketAddress(test.est); got != test.want {
+				t.Errorf("marketAddress() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

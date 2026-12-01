@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/glenerpizzolato/back-prices/internal/alerts"
 	"github.com/glenerpizzolato/back-prices/internal/clients/sefaz"
@@ -19,6 +20,7 @@ import (
 const (
 	maxWatchItemLength    = 120
 	maxObservationsLength = 2000
+	maxEmojiLength        = 8
 	maxPrice              = 1_000_000
 )
 
@@ -41,6 +43,7 @@ type Checker interface {
 type watchItemRequest struct {
 	Item         *string  `json:"item"`
 	Observations *string  `json:"observations"`
+	Emoji        *string  `json:"emoji"`
 	Price        *float64 `json:"price"`
 	Active       *bool    `json:"active"`
 }
@@ -190,6 +193,13 @@ func buildWatchItem(payload watchItemRequest, base store.WatchItem) (store.Watch
 	}
 	if len(item.Observations) > maxObservationsLength {
 		return store.WatchItem{}, errors.New(`"observations" must have at most ` + strconv.Itoa(maxObservationsLength) + " characters")
+	}
+
+	if payload.Emoji != nil {
+		item.Emoji = strings.TrimSpace(*payload.Emoji)
+	}
+	if utf8.RuneCountInString(item.Emoji) > maxEmojiLength {
+		return store.WatchItem{}, errors.New(`"emoji" must have at most ` + strconv.Itoa(maxEmojiLength) + " characters")
 	}
 
 	if payload.Price != nil {

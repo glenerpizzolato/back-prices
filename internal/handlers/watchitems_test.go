@@ -163,14 +163,14 @@ func TestCreateWatchItem(t *testing.T) {
 	fake := newFakeWatchStore()
 
 	status, envelope := callWatchHandler(t, CreateWatchItem(fake), http.MethodPost, "/v1/watch-items",
-		`{"item":"  frango ","observations":" 1 kg, sem dorsal ","price":10.555}`, nil)
+		`{"item":"  frango ","observations":" 1 kg, sem dorsal ","emoji":" 🍗 ","price":10.555}`, nil)
 
 	if status != http.StatusCreated {
 		t.Fatalf("status = %d, want %d (message: %s)", status, http.StatusCreated, envelope.Message)
 	}
 
 	item := watchItemData(t, envelope)
-	if item.Item != "frango" || item.Observations != "1 kg, sem dorsal" || item.Price != 10.56 {
+	if item.Item != "frango" || item.Observations != "1 kg, sem dorsal" || item.Emoji != "🍗" || item.Price != 10.56 {
 		t.Errorf("item = %+v", item)
 	}
 	if !item.Active {
@@ -188,6 +188,7 @@ func TestCreateWatchItemRejectsInvalidPayload(t *testing.T) {
 		"negative price": `{"item":"frango","price":-1}`,
 		"too long item":  `{"item":"` + strings.Repeat("a", maxWatchItemLength+1) + `","price":10}`,
 		"too long notes": `{"item":"frango","observations":"` + strings.Repeat("a", maxObservationsLength+1) + `","price":10}`,
+		"too long emoji": `{"item":"frango","emoji":"` + strings.Repeat("🍗", maxEmojiLength+1) + `","price":10}`,
 	}
 
 	for name, body := range tests {
@@ -216,7 +217,7 @@ func TestCreateWatchItemRejectsDuplicate(t *testing.T) {
 
 func TestUpdateWatchItemKeepsOmittedFields(t *testing.T) {
 	fake := newFakeWatchStore(store.WatchItem{
-		ID: 7, Item: "frango", Observations: "1 kg, sem dorsal", Price: 10, Active: true,
+		ID: 7, Item: "frango", Observations: "1 kg, sem dorsal", Emoji: "🍗", Price: 10, Active: true,
 	})
 
 	status, envelope := callWatchHandler(t, UpdateWatchItem(fake), http.MethodPut, "/v1/watch-items/7",
@@ -226,8 +227,19 @@ func TestUpdateWatchItemKeepsOmittedFields(t *testing.T) {
 	}
 
 	item := watchItemData(t, envelope)
-	if item.Item != "frango" || item.Observations != "1 kg, sem dorsal" || item.Price != 8 || !item.Active {
+	if item.Item != "frango" || item.Observations != "1 kg, sem dorsal" || item.Emoji != "🍗" || item.Price != 8 || !item.Active {
 		t.Errorf("item = %+v", item)
+	}
+}
+
+func TestUpdateWatchItemCanClearEmoji(t *testing.T) {
+	fake := newFakeWatchStore(store.WatchItem{ID: 7, Item: "frango", Emoji: "🍗", Price: 10, Active: true})
+
+	_, envelope := callWatchHandler(t, UpdateWatchItem(fake), http.MethodPut, "/v1/watch-items/7",
+		`{"emoji":""}`, map[string]string{"id": "7"})
+
+	if emoji := watchItemData(t, envelope).Emoji; emoji != "" {
+		t.Errorf("emoji = %q, want empty", emoji)
 	}
 }
 

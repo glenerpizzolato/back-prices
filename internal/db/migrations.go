@@ -14,6 +14,7 @@ var migrations = []string{
 		id              SERIAL PRIMARY KEY,
 		item            VARCHAR(120) NOT NULL,
 		observations    TEXT NOT NULL DEFAULT '',
+		emoji           VARCHAR(16) NOT NULL DEFAULT '',
 		price           NUMERIC(10,2) NOT NULL CHECK (price > 0),
 		active          BOOLEAN NOT NULL DEFAULT TRUE,
 		last_price      NUMERIC(10,2),
@@ -23,6 +24,7 @@ var migrations = []string{
 		updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		UNIQUE (item)
 	);`,
+	`ALTER TABLE watch_items ADD COLUMN IF NOT EXISTS emoji VARCHAR(16) NOT NULL DEFAULT '';`,
 	`CREATE INDEX IF NOT EXISTS watch_items_active_idx ON watch_items (active);`,
 }
 
