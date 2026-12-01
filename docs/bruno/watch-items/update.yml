@@ -1,0 +1,30 @@
+info:
+  name: update
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{base_url}}/v1/watch-items/{{watch_item_id}}"
+  body:
+    type: json
+    data: |-
+      {
+        "observations": "coxa e sobrecoxa de frango, pacote de 1 kg",
+        "price": 12.90
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Updates one watched item. Every field is optional: the omitted ones keep the current value.
+
+  - `item`, `observations`, `price`: same rules as the create call.
+  - `active`: `false` pauses the checks without deleting the item.
+
+  Responses: `200` with the updated item, `400` for an invalid body or id, `404` when the id does not exist, `409` when the new `item` collides with another watched item.

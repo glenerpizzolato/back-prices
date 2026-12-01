@@ -1,0 +1,306 @@
+// Package alerts checks the watched items against the price source and warns
+// on Discord when an item is found below its target price.
+package alerts
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/glenerpizzolato/back-prices/internal/store"
+	"github.com/glenerpizzolato/lib-core/notify"
+)
+
+// maxNotificationFields is the Discord limit per embed.
+const maxNotificationFields = 25
+
+// concurrency caps how many items are checked at the same time, protecting the
+// price source and the LLM from a burst.
+const concurrency = 3
+
+// Offer is one price found by the source for an item.
+type Offer struct {
+	Description string
+	Price       float64
+	Market      string
+	Unit        string
+}
+
+// PriceSource searches the offers of one item. The token is passed on every
+// call and never stored.
+type PriceSource interface {
+	SearchOffers(ctx context.Context, token, item string) ([]Offer, error)
+}
+
+// OfferFilter decides which offers are valid for an item, based on the
+// observations of the watch item (size, cut, brand...).
+type OfferFilter interface {
+	Filter(ctx context.Context, item, observations string, offers []Offer) ([]Offer, error)
+}
+
+// Notifier is the slice of the Discord notifier the checker needs.
+type Notifier interface {
+	SendAsync(notification notify.Notification)
+	Enabled() bool
+}
+
+// ItemStore is the slice of the watch item store the checker needs.
+type ItemStore interface {
+	ListActive(ctx context.Context) ([]store.WatchItem, error)
+	MarkChecked(ctx context.Context, id int64, price *float64, belowTarget bool) error
+}
+
+// Alert is one item found below its target price in a run.
+type Alert struct {
+	Item        string  `json:"item"`
+	TargetPrice float64 `json:"target_price"`
+	FoundPrice  float64 `json:"found_price"`
+	Market      string  `json:"market,omitempty"`
+}
+
+// Failure is one item that could not be checked in a run.
+type Failure struct {
+	Item  string `json:"item"`
+	Error string `json:"error"`
+}
+
+// Report is the result of one run over every active watch item.
+type Report struct {
+	Checked  int       `json:"checked"`
+	Alerts   []Alert   `json:"alerts"`
+	Failures []Failure `json:"failures"`
+	Notified bool      `json:"notified"`
+}
+
+// itemResult is the outcome of one item, kept in the item order.
+type itemResult struct {
+	alert   *Alert
+	failure *Failure
+}
+
+// Checker runs the watch list against the price source.
+type Checker struct {
+	items    ItemStore
+	prices   PriceSource
+	filter   OfferFilter
+	notifier Notifier
+}
+
+func NewChecker(items ItemStore, prices PriceSource, filter OfferFilter, notifier Notifier) *Checker {
+	return &Checker{items: items, prices: prices, filter: filter, notifier: notifier}
+}
+
+// Check evaluates every active item, updates the per-item state and sends one
+// summary notification with the items found below the target.
+func (c *Checker) Check(ctx context.Context, token string) (Report, error) {
+	start := time.Now()
+
+	items, err := c.items.ListActive(ctx)
+	if err != nil {
+		return Report{}, err
+	}
+
+	slog.Default().Info("watch list check started", "items", len(items))
+
+	report := Report{Checked: len(items), Alerts: []Alert{}, Failures: []Failure{}}
+	results := make([]itemResult, len(items))
+
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+
+	for index, item := range items {
+		wg.Add(1)
+		go func(index int, item store.WatchItem) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			alert, failure := c.checkItem(ctx, token, item)
+			results[index] = itemResult{alert: alert, failure: failure}
+		}(index, item)
+	}
+	wg.Wait()
+
+	// Results are collected in the item order, so the report is stable even
+	// with concurrent checks.
+	for _, result := range results {
+		if result.alert != nil {
+			report.Alerts = append(report.Alerts, *result.alert)
+		}
+		if result.failure != nil {
+			report.Failures = append(report.Failures, *result.failure)
+		}
+	}
+
+	if len(report.Alerts) > 0 {
+		report.Notified = c.notifier.Enabled()
+		c.notify(report)
+	}
+
+	slog.Default().Info("watch list check finished",
+		"items", report.Checked,
+		"alerts", len(report.Alerts),
+		"failures", len(report.Failures),
+		"notified", report.Notified,
+		"duration_ms", time.Since(start).Milliseconds(),
+	)
+	return report, nil
+}
+
+// checkItem runs one item end to end: source, filter, comparison and state.
+func (c *Checker) checkItem(ctx context.Context, token string, item store.WatchItem) (*Alert, *Failure) {
+	start := time.Now()
+	logger := slog.Default().With("item", item.Item)
+
+	fail := func(err error) (*Alert, *Failure) {
+		logger.Warn("watch item check failed", "error", err)
+		return nil, &Failure{Item: item.Item, Error: err.Error()}
+	}
+
+	logger.Info("checking watch item",
+		"target_price", item.Price,
+		"observations", item.Observations,
+	)
+
+	searchStart := time.Now()
+	offers, err := c.prices.SearchOffers(ctx, token, item.Item)
+	if err != nil {
+		return fail(fmt.Errorf("search offers: %w", err))
+	}
+	fetched := len(offers)
+
+	fetchedAttrs := []any{"offers", fetched, "duration_ms", time.Since(searchStart).Milliseconds()}
+	if cheapest, ok := cheapestOffer(offers); ok {
+		fetchedAttrs = append(fetchedAttrs,
+			"cheapest_price", cheapest.Price,
+			"cheapest_description", cheapest.Description,
+			"cheapest_market", cheapest.Market,
+		)
+	}
+	logger.Info("offers fetched", fetchedAttrs...)
+
+	filterStart := time.Now()
+	offers, err = c.filter.Filter(ctx, item.Item, item.Observations, offers)
+	if err != nil {
+		// Unfiltered offers could alert on the wrong product (700 g instead of
+		// 1 kg, with bone instead of boneless), so the item is skipped.
+		return fail(fmt.Errorf("filter offers: %w", err))
+	}
+	logger.Info("offers filtered",
+		"offers_in", fetched,
+		"offers_kept", len(offers),
+		"duration_ms", time.Since(filterStart).Milliseconds(),
+	)
+
+	cheapest, found := cheapestOffer(offers)
+	if !found {
+		if err := c.items.MarkChecked(ctx, item.ID, nil, false); err != nil {
+			return fail(err)
+		}
+		logger.Info("watch item checked",
+			"valid_offers", 0,
+			"below_target", false,
+			"alerted", false,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
+		return nil, nil
+	}
+
+	belowTarget := cheapest.Price < item.Price
+	alreadyAlerted := item.LastAlertedAt != nil
+	if err := c.items.MarkChecked(ctx, item.ID, &cheapest.Price, belowTarget); err != nil {
+		return fail(err)
+	}
+
+	alerted := belowTarget && !alreadyAlerted
+	logger.Info("watch item checked",
+		"valid_offers", len(offers),
+		"cheapest_price", cheapest.Price,
+		"cheapest_description", cheapest.Description,
+		"cheapest_market", cheapest.Market,
+		"target_price", item.Price,
+		"below_target", belowTarget,
+		"already_alerted", alreadyAlerted,
+		"alerted", alerted,
+		"duration_ms", time.Since(start).Milliseconds(),
+	)
+
+	if !alerted {
+		return nil, nil
+	}
+
+	return &Alert{
+		Item:        item.Item,
+		TargetPrice: item.Price,
+		FoundPrice:  cheapest.Price,
+		Market:      cheapest.Market,
+	}, nil
+}
+
+// notify sends the summary of the run. One embed for the whole run, never one
+// per item, to keep the channel readable.
+func (c *Checker) notify(report Report) {
+	// One field per item, leaving room for the "Falhas" field and for the
+	// "Outros" summary when the list does not fit the embed.
+	limit := maxNotificationFields
+	if len(report.Failures) > 0 {
+		limit--
+	}
+
+	fields := make([]notify.Field, 0, limit+1)
+
+	shown := len(report.Alerts)
+	if shown > limit-1 {
+		// The "Outros" field takes the place of the last item.
+		shown = limit - 1
+	}
+	for _, alert := range report.Alerts[:shown] {
+		value := fmt.Sprintf("R$ %s (alvo R$ %s)", formatBRL(alert.FoundPrice), formatBRL(alert.TargetPrice))
+		if alert.Market != "" {
+			value += " • " + alert.Market
+		}
+		fields = append(fields, notify.Field{Name: alert.Item, Value: value})
+	}
+	if shown < len(report.Alerts) {
+		fields = append(fields, notify.Field{
+			Name:  "Outros",
+			Value: fmt.Sprintf("%d itens não listados", len(report.Alerts)-shown),
+		})
+	}
+	if len(report.Failures) > 0 {
+		fields = append(fields, notify.Field{
+			Name:  "Falhas",
+			Value: strconv.Itoa(len(report.Failures)),
+		})
+	}
+
+	c.notifier.SendAsync(notify.Notification{
+		Title:       "Preço abaixo do alvo",
+		Description: fmt.Sprintf("%d de %d itens abaixo do preço-alvo.", len(report.Alerts), report.Checked),
+		Level:       notify.LevelWarning,
+		Fields:      fields,
+	})
+}
+
+func cheapestOffer(offers []Offer) (Offer, bool) {
+	if len(offers) == 0 {
+		return Offer{}, false
+	}
+
+	cheapest := offers[0]
+	for _, offer := range offers[1:] {
+		if offer.Price < cheapest.Price {
+			cheapest = offer
+		}
+	}
+	return cheapest, true
+}
+
+// formatBRL formats a price the way the alerts read: 24.9 -> "24,90".
+func formatBRL(value float64) string {
+	return strings.ReplaceAll(strconv.FormatFloat(value, 'f', 2, 64), ".", ",")
+}

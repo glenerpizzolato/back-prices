@@ -1,0 +1,34 @@
+info:
+  name: create
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/watch-items"
+  body:
+    type: json
+    data: |-
+      {
+        "item": "frango",
+        "observations": "peito de frango, 1 kg, sem dorsal",
+        "price": 9.00
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Adds one item to the watch list.
+
+  - `item` (required): the term searched on the Menor Preço API. It stays in **Portuguese**, because it is compared with the free-text NF-e description.
+  - `observations` (optional): what the item must be, in free text. It goes to the LLM prompt that filters the offers before the price comparison — e.g. `peito de frango, 1 kg, sem osso e sem pele` discards 700 g packages and cuts with bone. Without observations the filter keeps every offer.
+  - `price` (required): the target price. The alert fires when the cheapest valid offer is **below** this value.
+  - `active` (optional, default `true`): only active items are checked.
+
+  Responses: `201` with the created item, `400` for an invalid body, `409` when the item name is already watched.

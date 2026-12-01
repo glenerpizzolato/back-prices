@@ -117,25 +117,25 @@ func TestSearchPricesUsesDefaultWindow(t *testing.T) {
 	_, envelope := doRequest(t, SearchPrices(&config.Config{}, searcher), "token-123", `{"items":["arroz"]}`)
 
 	data := results(t, envelope)
-	if data.Search.Latitude == nil || *data.Search.Latitude != defaultLatitude {
-		t.Errorf("latitude = %v, want %v", data.Search.Latitude, defaultLatitude)
+	if data.Search.Latitude == nil || *data.Search.Latitude != sefaz.DefaultParams.Latitude {
+		t.Errorf("latitude = %v, want %v", data.Search.Latitude, sefaz.DefaultParams.Latitude)
 	}
-	if data.Search.Longitude == nil || *data.Search.Longitude != defaultLongitude {
-		t.Errorf("longitude = %v, want %v", data.Search.Longitude, defaultLongitude)
+	if data.Search.Longitude == nil || *data.Search.Longitude != sefaz.DefaultParams.Longitude {
+		t.Errorf("longitude = %v, want %v", data.Search.Longitude, sefaz.DefaultParams.Longitude)
 	}
-	if data.Search.RadiusKm == nil || *data.Search.RadiusKm != defaultRadiusKm {
-		t.Errorf("radius_km = %v, want %v", data.Search.RadiusKm, defaultRadiusKm)
+	if data.Search.RadiusKm == nil || *data.Search.RadiusKm != sefaz.DefaultParams.RadiusKm {
+		t.Errorf("radius_km = %v, want %v", data.Search.RadiusKm, sefaz.DefaultParams.RadiusKm)
 	}
-	if data.Search.Days == nil || *data.Search.Days != defaultDays {
-		t.Errorf("days = %v, want %v", data.Search.Days, defaultDays)
+	if data.Search.Days == nil || *data.Search.Days != sefaz.DefaultParams.Days {
+		t.Errorf("days = %v, want %v", data.Search.Days, sefaz.DefaultParams.Days)
 	}
 
 	if len(searcher.calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(searcher.calls))
 	}
 	params := searcher.calls[0].params
-	if params.Latitude != defaultLatitude || params.Longitude != defaultLongitude ||
-		params.RadiusKm != defaultRadiusKm || params.Days != defaultDays {
+	if params.Latitude != sefaz.DefaultParams.Latitude || params.Longitude != sefaz.DefaultParams.Longitude ||
+		params.RadiusKm != sefaz.DefaultParams.RadiusKm || params.Days != sefaz.DefaultParams.Days {
 		t.Errorf("params = %+v, want the default window", params)
 	}
 }

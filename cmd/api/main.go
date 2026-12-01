@@ -11,9 +11,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glenerpizzolato/back-prices/internal/alerts"
+	"github.com/glenerpizzolato/back-prices/internal/clients/deepseek"
 	"github.com/glenerpizzolato/back-prices/internal/clients/sefaz"
 	"github.com/glenerpizzolato/back-prices/internal/config"
+	"github.com/glenerpizzolato/back-prices/internal/db"
 	"github.com/glenerpizzolato/back-prices/internal/router"
+	"github.com/glenerpizzolato/back-prices/internal/store"
+	"github.com/glenerpizzolato/lib-core/notify"
 )
 
 func main() {
@@ -27,14 +32,42 @@ func main() {
 		With("service", cfg.ServiceName, "env", cfg.Env)
 	slog.SetDefault(logger)
 
+	pool, err := db.Connect(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("database connection failed", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	if err := db.RunMigrations(context.Background(), pool); err != nil {
+		logger.Error("database migration failed", "error", err)
+		os.Exit(1)
+	}
+
 	sefazClient := sefaz.NewClient(cfg.SefazBaseURL, cfg.SefazTimeout)
+	watchItems := store.NewWatchItems(pool)
+	notifier := notify.New(cfg.DiscordWebhook, cfg.ServiceName, cfg.Env)
+	offerFilter := deepseek.NewClient(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, cfg.DeepSeekTimeout)
+	checker := alerts.NewChecker(
+		watchItems,
+		sefaz.NewPriceSource(sefazClient, sefaz.DefaultParams),
+		offerFilter,
+		notifier,
+	)
+
+	if !notifier.Enabled() {
+		logger.Warn("DISCORD_WEBHOOK is not set: alerts are disabled")
+	}
+	if !offerFilter.Enabled() {
+		logger.Warn("DEEPSEEK_API_KEY is not set: offers are not filtered by the observations")
+	}
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%s", cfg.Port),
-		Handler:           router.NewRouter(cfg, sefazClient),
+		Handler:           router.NewRouter(cfg, sefazClient, watchItems, checker),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      90 * time.Second,
+		WriteTimeout:      cfg.CheckTimeout + 30*time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 

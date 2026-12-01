@@ -1,0 +1,4 @@
+github.com/glenerpizzolato/lib-core v0.1.1 h1:9KNezxf7XPL/+EKccoK1whAMl3fTwdJ7FafWpvC9Wr0=
+github.com/glenerpizzolato/lib-core v0.1.1/go.mod h1:cx2S09hnAIHApdEqIJ4/EkqFHh5j4yiMIdlWPkVcuLc=
+github.com/lib/pq v1.12.3 h1:tTWxr2YLKwIvK90ZXEw8GP7UFHtcbTtty8zsI+YjrfQ=
+github.com/lib/pq v1.12.3/go.mod h1:/p+8NSbOcwzAEI7wiMXFlgydTwcgTr3OSKMsD2BitpA=

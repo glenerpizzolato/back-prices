@@ -1,10 +1,15 @@
 # back-prices
 
-Backend do comparador de preços de supermercado de Santiago - RS. Recebe uma lista de compras em texto livre e consulta o programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS) para cada item.
+Backend do comparador de preços de supermercado de Santiago - RS, sobre os dados do programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS).
 
-Esta é a primeira etapa: **uma requisição, uma lista de strings, uma chamada à SEFAZ por item**. Não há normalização de descrição, comparação de preços entre mercados, cache nem banco de dados.
+O serviço tem duas partes:
+
+1. **Busca sob demanda** (`POST /v1/prices`): recebe uma lista de itens e devolve o payload bruto da SEFAZ por item. É um proxy stateless, sem banco.
+2. **Lista monitorada** (`/v1/watch-items`): os itens vigiados ficam no Postgres com o preço-alvo e as observações do que o produto precisa ser. A rota de check consulta a SEFAZ, usa um LLM para descartar as ofertas que não batem com as observações e, quando o menor preço válido fica **abaixo do alvo**, manda um resumo para o Discord.
 
 ## Como funciona
+
+### Busca sob demanda
 
 ```
 POST /v1/prices
@@ -42,14 +47,88 @@ Authorization: Bearer <jwt do Gov.br>
 
 Falha em um item não derruba os outros: a resposta continua `200`, com `success: false` e o motivo em `error`. Erros do pedido em si: `401` sem token, `400` com corpo inválido, lista vazia, mais de 20 itens ou `search` inválido, `429` quando o limite de requisições simultâneas do servidor é atingido.
 
-O shape do payload da SEFAZ ainda não está documentado — por isso `data` é repassado como veio.
+### Lista monitorada e alertas
+
+Um item monitorado tem três campos de negócio:
+
+| Campo | O que é |
+| --- | --- |
+| `item` | Termo enviado à SEFAZ (em português, porque é comparado com a descrição livre da NF-e). |
+| `observations` | O que o produto precisa ser, em texto livre. Vai para o prompt do LLM. |
+| `price` | Preço-alvo. O alerta dispara quando o menor preço válido fica **abaixo** dele. |
+
+```
+POST /v1/watch-items/check        (a rota que o scheduler chama, sem header de auth)
+```
+
+A rota usa sempre o `SEFAZ_TOKEN` do ambiente; não aceita `Authorization` do cliente.
+
+Para cada item ativo:
+
+1. Busca as ofertas na SEFAZ pelo termo `item`.
+2. Manda as ofertas + `observations` para o **DeepSeek**, que responde quais ofertas realmente batem com as observações. Ex.: `frango` com `peito de frango, 1 kg, sem osso e sem pele` descarta pacotes de 700 g, cortes com osso e empanados. **Sem `observations`, o filtro é pulado** e todas as ofertas entram na comparação. Se o LLM falhar, o item é pulado: uma oferta não filtrada poderia alertar no produto errado.
+3. Compara a oferta válida mais barata com o `price` do item.
+4. Se estiver abaixo do alvo **e** o item ainda não tiver alertado nessa queda, entra no resumo e recebe `last_alerted_at`.
+
+No fim, **um único embed** resume a execução (um campo por item abaixo do alvo, mais a contagem de falhas). Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o alvo ou acima, `last_alerted_at` é limpo — a próxima queda alerta de novo.
+
+```json
+{
+  "status": 200,
+  "message": "check completed",
+  "data": {
+    "checked": 2,
+    "alerts": [
+      { "item": "arroz", "target_price": 5.5, "found_price": 3.79, "market": "1033 -PGL DISTRIBUICAO DE ALIMENTOS LTDA" }
+    ],
+    "failures": [],
+    "notified": true
+  }
+}
+```
+
+O cron **não** roda dentro deste serviço: um job externo chama `POST /v1/watch-items/check`. O run é limitado por `CHECK_TIMEOUT_SECONDS` (padrão 240). Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota responde `502` com o resumo em `data`, para o scheduler marcar a execução como falha; falha parcial continua `200`.
+
+### Logs do check
+
+O check loga cada etapa em JSON (`slog`), o que permite acompanhar uma execução pelo log do serviço:
+
+- `watch list check started` e `watch list check finished`: quantidade de itens ativos, alertas, falhas, se o resumo foi enviado ao Discord e a duração total do run.
+- Por item: `checking watch item` (preço-alvo e observações), `offers fetched` (quantidade de ofertas e a mais barata **antes** do filtro), `offers filtered` (quantas sobraram e o tempo do filtro) e `watch item checked` (oferta válida mais barata, se ficou abaixo do alvo, se já tinha alertado e se alertou agora).
+- No filtro: `calling DeepSeek to filter offers`, `DeepSeek answered` (a resposta bruta do modelo, como `{"keep":[1]}`, e os índices mantidos) e `DeepSeek filter finished` (quantas ofertas ficaram e a duração). Falha do modelo loga `DeepSeek filter failed` e o item entra em `failures`.
+
+O token do Gov.br nunca aparece nos logs. Os itens rodam com concorrência 3, então os eventos de itens diferentes se intercalam; o campo `item` identifica cada um.
+
+### Payload da SEFAZ
+
+O `PorDescricao` devolve as 100 notas mais baratas da janela, em dois formatos:
+
+- `itens`: uma entrada por nota fiscal.
+- `itensComAgrupamento`: uma entrada por produto e estabelecimento, com `qtdAgrupados` contando as notas. É a lista usada pelo check, porque é menor e não perde nada.
+
+Cada entrada tem `texDesc` (descrição), `vlrItem` (valor), `vlrDescItem` (desconto, informativo), `nomeUnidCom` (unidade), `dthEmiNFe` (emissão da nota) e `estabelecimento` (`nomeFant`, `nomeContrib`, `kmDistancia`, endereço). O topo traz ainda `menorPreco`, `maiorPreco`, `menorDistancia`, `maiorDistancia`, `qtdItens` e `fonte`.
+
+## Rotas
+
+| Método | Rota | O que faz |
+| --- | --- | --- |
+| `GET` | `/health` | Health check. |
+| `POST` | `/v1/prices` | Busca sob demanda de uma lista de itens (payload bruto). |
+| `GET` | `/v1/watch-items` | Lista os itens monitorados e o estado do último check. |
+| `POST` | `/v1/watch-items` | Cria um item monitorado (`item` e `price` obrigatórios). |
+| `PUT` | `/v1/watch-items/{id}` | Atualiza um item; campo omitido mantém o valor atual. |
+| `DELETE` | `/v1/watch-items/{id}` | Remove um item. |
+| `POST` | `/v1/watch-items/check` | Roda a lista ativa e devolve o resumo da execução. |
 
 ## Rodando localmente
 
 ```bash
-cp .env.example .env   # preencha o SEFAZ_TOKEN se quiser testar sem header
-go run ./cmd/api       # http://localhost:8080
+docker compose up -d postgres   # Postgres 15 em localhost:5432
+cp .env.example .env            # preencha SEFAZ_TOKEN, DEEPSEEK_API_KEY e, se for testar alerta, DISCORD_WEBHOOK
+go run ./cmd/api                # http://localhost:8080
 ```
+
+As migrações rodam no start (idempotentes): a tabela `watch_items` é criada se não existir.
 
 Com hot reload ([air](https://github.com/air-verse/air)):
 
@@ -60,10 +139,11 @@ air                    # usa o .air.toml: recompila e reinicia ao salvar um .go
 Se o `air` não estiver instalado: `go install github.com/air-verse/air@latest` (o binário fica em `$(go env GOPATH)/bin`).
 
 ```bash
-curl -X POST http://localhost:8080/v1/prices \
+curl -X POST http://localhost:8080/v1/watch-items \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer <jwt>' \
-  -d '{"items":["arroz 5kg","leite integral 1l"],"search":{"latitude":-29.187964,"longitude":-54.878119,"radius_km":10,"days":3}}'
+  -d '{"item":"frango","observations":"peito de frango, 1 kg, sem osso e sem pele","price":25}'
+
+curl -X POST http://localhost:8080/v1/watch-items/check
 ```
 
 ## Configuração
@@ -72,33 +152,59 @@ curl -X POST http://localhost:8080/v1/prices \
 | --- | --- | --- |
 | `PORT` | `8080` | Porta do servidor |
 | `ENV` | — | Ambiente (`LOCAL`, `PRD`...) |
-| `SERVICE_NAME` | `back-prices` | Nome usado nos logs |
+| `SERVICE_NAME` | `back-prices` | Nome usado nos logs e no embed do Discord |
 | `CORS_ALLOWED_ORIGINS` | vazio (qualquer origem) | Origens permitidas, separadas por vírgula |
 | `SEFAZ_BASE_URL` | `https://mprs.sefaz.rs.gov.br` | Base da API do Menor Preço |
-| `SEFAZ_TOKEN` | — | Token de fallback quando a requisição não traz `Authorization` |
+| `SEFAZ_TOKEN` | — | Token do Gov.br: fallback do `POST /v1/prices` quando a requisição não traz `Authorization` e **token único** do check, que não aceita header |
 | `SEFAZ_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à SEFAZ |
+| `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` | Conexão do Postgres |
+| `DISCORD_WEBHOOK` | — | Webhook do canal do ambiente; vazio desliga os alertas |
+| `DEEPSEEK_API_KEY` | — | Chave do DeepSeek; vazia desliga o filtro por LLM (todas as ofertas entram) |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Base da API do DeepSeek |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | Modelo usado no filtro |
+| `DEEPSEEK_TIMEOUT_SECONDS` | `30` | Timeout de cada chamada ao DeepSeek |
+| `CHECK_TIMEOUT_SECONDS` | `240` | Tempo máximo de um run de `POST /v1/watch-items/check` |
 
-A janela de busca (`latitude`, `longitude`, `radius_km`, `days`) e os limites de itens e concorrência **não** são variáveis de ambiente: a janela é dinâmica, por requisição, e os limites são constantes no código (`internal/handlers/prices.go`).
+A janela de busca (`latitude`, `longitude`, `radius_km`, `days`) e os limites de itens e concorrência **não** são variáveis de ambiente: a janela é dinâmica, por requisição (padrão de Santiago - RS em `internal/clients/sefaz/offers.go`), e os limites são constantes no código.
 
 Nunca versione o `.env` nem tokens: o `.env` é gitignored.
 
 ## Estrutura
 
 ```
-cmd/api/main.go                    entrada do servidor
-internal/clients/sefaz/client.go   cliente da API do Menor Preço
-internal/config/config.go          configuração via ambiente/.env
-internal/handlers/prices.go        POST /v1/prices
-internal/router/                   rotas, CORS e limite de concorrência
-docs/bruno/                        coleção Bruno (abra a pasta docs/bruno)
-.air.toml                          hot reload do air
+cmd/api/main.go                        entrada do servidor
+internal/alerts/checker.go             regra do check: filtro, comparação e resumo do alerta
+internal/clients/sefaz/client.go       cliente da API do Menor Preço
+internal/clients/sefaz/offers.go       parsing do payload em ofertas
+internal/clients/deepseek/client.go    filtro de ofertas via LLM
+internal/config/config.go              configuração via ambiente/.env
+internal/db/                           conexão e migrações do Postgres
+internal/handlers/prices.go            POST /v1/prices
+internal/handlers/watchitems.go        CRUD de /v1/watch-items e rota de check
+internal/router/                       rotas, CORS e limite de concorrência
+internal/store/watchitems.go           persistência dos itens monitorados
+docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
+docker-compose.yml                     Postgres local
+.air.toml                              hot reload do air
 ```
 
 ## Bruno
 
 A coleção executável das rotas fica em [`docs/bruno`](docs/bruno). Abra a pasta no Bruno, selecione o ambiente (`local` ou `prd`) e preencha a variável secreta `gov_token` com o JWT do Gov.br (ela é um `secret` do Bruno, com o valor guardado no app, fora do repositório).
 
+A pasta `watch-items` tem o CRUD e o check (ajuste `watch_item_id` no ambiente para o update e o delete). A pasta `prices` tem a busca sob demanda, e a pasta `sefaz` tem a chamada **direta** ao endpoint do Menor Preço, sem passar pelo backend, útil para inspecionar o payload bruto e validar o token.
+
 Para o ambiente `prd` as variáveis vêm do processo: copie `docs/bruno/.env.example` para `docs/bruno/.env` (gitignored) e preencha `BASE_URL_PRD`; o token continua sendo o `secret` `gov_token`.
+
+## Token do Gov.br (sem celular)
+
+O app oficial do Menor Preço é um web app (Angular/Capacitor) e usa um cliente **público** do Gov.br com PKCE: o `code` é trocado no próprio backend da SEFAZ (`/API/ConsultaMenorPrecoBrasil/api/v1/Login/token`), então não é preciso `client_secret` na sua mão. O comando abaixo abre o login no navegador do desktop, captura o `code` em `http://localhost:8100/spikes/redirect` e troca pelo token:
+
+```bash
+go run ./cmd/govtoken -out /tmp/gov_token.txt
+```
+
+O token vale ~1 h. Guarde o `refresh_token` impresso (se vier) e renove com `go run ./cmd/govtoken -refresh "<refresh_token>"`.
 
 ## Testes
 

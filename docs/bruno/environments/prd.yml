@@ -9,3 +9,6 @@ variables:
   - secret: true
     name: gov_token
     description: JWT do login Gov.br, sem o prefixo "Bearer"
+  - name: watch_item_id
+    value: "1"
+    description: Id do item monitorado, usado nas rotas de update e delete

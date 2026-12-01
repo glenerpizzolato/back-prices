@@ -1,0 +1,51 @@
+info:
+  name: check
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/watch-items/check"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Runs the watch list and answers with the summary of the run. This is the route the scheduler calls.
+
+  For each **active** item:
+
+  1. Searches the Menor Preço API (`GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao`) with the `item` term.
+  2. Sends the offers plus the `observations` to the LLM (DeepSeek) and keeps only the offers that match the observations. If the model fails, the item is skipped — an unfiltered offer could alert on the wrong product.
+  3. Compares the cheapest valid offer with the target `price`.
+  4. When it is below the target **and** the item was not already alerted for this drop, it enters the summary and `last_alerted_at` is set. When the price is back at or above the target, `last_alerted_at` is cleared, so the next drop alerts again.
+
+  At the end one Discord embed summarizes the run (one field per item below the target, plus the failure count). The channel is silent when nothing is below the target.
+
+  The SEFAZ token is **always the server one**: the check runs with `SEFAZ_TOKEN` from the environment and takes no `Authorization` header. A request header is ignored. The token expires in about 1 h, so it has to be refreshed in the environment (`.env` locally, secret on the deploy).
+
+  `200` response:
+
+  ```json
+  {
+    "status": 200,
+    "message": "check completed",
+    "data": {
+      "checked": 2,
+      "alerts": [
+        { "item": "arroz", "target_price": 5.5, "found_price": 3.79, "market": "1033 -PGL DISTRIBUICAO DE ALIMENTOS LTDA" }
+      ],
+      "failures": [],
+      "notified": true
+    }
+  }
+  ```
+
+  - `alerts` lists the items that fired in this run; `failures` lists the items that could not be checked, with the reason.
+  - `notified` is `true` when the summary was handed to the Discord notifier (it is `false` without `DISCORD_WEBHOOK`).
+  - `500` when `SEFAZ_TOKEN` is not set or the watch list cannot be read, `502` when **every** item failed (expired token, SEFAZ down) — the report still comes back in `data`, and the scheduler can mark the run as failed.
+
+  The run is bounded by `CHECK_TIMEOUT_SECONDS` (default 240).

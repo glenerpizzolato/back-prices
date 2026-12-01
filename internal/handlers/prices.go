@@ -21,13 +21,6 @@ const (
 	maxItems     = 20
 	concurrency  = 5
 
-	// Defaults for the search window: Santiago - RS, urban perimeter, receipts
-	// from the last three days. They are used only when the request omits them.
-	defaultLatitude  = -29.187964
-	defaultLongitude = -54.878119
-	defaultRadiusKm  = 10
-	defaultDays      = 3
-
 	maxRadiusKm = 100
 	maxDays     = 30
 )
@@ -135,7 +128,7 @@ func resolveSearchWindow(window SearchWindow) (SearchWindow, sefaz.SearchParams,
 		return window, sefaz.SearchParams{}, errors.New("latitude and longitude must be sent together")
 	}
 
-	latitude, longitude := defaultLatitude, defaultLongitude
+	latitude, longitude := sefaz.DefaultParams.Latitude, sefaz.DefaultParams.Longitude
 	if window.Latitude != nil {
 		latitude, longitude = *window.Latitude, *window.Longitude
 	}
@@ -146,7 +139,7 @@ func resolveSearchWindow(window SearchWindow) (SearchWindow, sefaz.SearchParams,
 		return window, sefaz.SearchParams{}, errors.New("longitude must be between -180 and 180")
 	}
 
-	radiusKm := defaultRadiusKm
+	radiusKm := sefaz.DefaultParams.RadiusKm
 	if window.RadiusKm != nil {
 		radiusKm = *window.RadiusKm
 	}
@@ -154,7 +147,7 @@ func resolveSearchWindow(window SearchWindow) (SearchWindow, sefaz.SearchParams,
 		return window, sefaz.SearchParams{}, fmt.Errorf("radius_km must be between 1 and %d", maxRadiusKm)
 	}
 
-	days := defaultDays
+	days := sefaz.DefaultParams.Days
 	if window.Days != nil {
 		days = *window.Days
 	}

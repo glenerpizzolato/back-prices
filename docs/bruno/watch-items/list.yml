@@ -1,0 +1,22 @@
+info:
+  name: list
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{base_url}}/v1/watch-items"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Lists every watched item, active or not, ordered by name.
+
+  Each item has the searched term (`item`), the observations used to filter the offers (`observations`), the target price (`price`), the `active` flag and the state of the last check: `last_price`, `last_checked_at` and `last_alerted_at`.
+
+  `last_alerted_at` is set on the first check that finds the item below the target and cleared as soon as the price is back at or above it. While it is set, the item does not alert again for the same drop.
