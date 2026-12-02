@@ -3,12 +3,6 @@ variables:
   - name: base_url
     value: "{{process.env.BASE_URL_PRD}}"
     description: ""
-  - name: sefaz_base_url
-    value: https://mprs.sefaz.rs.gov.br
-    description: Base da API do Menor Preço, usada nas chamadas diretas (pasta sefaz)
   - secret: true
-    name: gov_token
-    description: JWT do login Gov.br, sem o prefixo "Bearer"
-  - name: watch_item_id
-    value: "1"
-    description: Id do item monitorado, usado nas rotas de update e delete
+    name: gcp_token
+    description: Identity token do Cloud Run (gcloud auth print-identity-token, prefixo eyJ), usado no header X-Serverless-Authorization

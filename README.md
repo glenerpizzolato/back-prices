@@ -224,11 +224,11 @@ docker-compose.yml                     Postgres local
 
 ## Bruno
 
-A coleção executável das rotas fica em [`docs/bruno`](docs/bruno). Abra a pasta no Bruno, selecione o ambiente (`local` ou `prd`) e preencha a variável secreta `gov_token` com o JWT do Gov.br (ela é um `secret` do Bruno, com o valor guardado no app, fora do repositório).
+A coleção executável das rotas fica em [`docs/bruno`](docs/bruno). Abra a pasta no Bruno, selecione o ambiente (`local` ou `prd`) e preencha a variável secreta `gcp_token` com um identity token do Cloud Run (`gcloud auth print-identity-token`, começa com `eyJ`). Ela vai no header de coleção `X-Serverless-Authorization` e é um `secret` do Bruno, com o valor guardado no app, fora do repositório. No `local` ela fica vazia.
 
-A pasta `watch-items` tem o CRUD e o check (ajuste `watch_item_id` no ambiente para o update e o delete). A pasta `prices` tem a busca sob demanda, e a pasta `sefaz` tem a chamada **direta** ao endpoint do Menor Preço, sem passar pelo backend, útil para inspecionar o payload bruto e validar o token.
+A pasta `watch-items` tem o CRUD e o check (o update e o delete usam o path param `:watch_item_id`, com o valor de exemplo na própria requisição), e a pasta `prices` tem a busca sob demanda. Nenhuma rota da coleção usa JWT de usuário: o `POST /v1/prices` usa o `SEFAZ_TOKEN` do servidor, e o check também. O token do Gov.br não fica na coleção; ele é configurado direto na aplicação (`SEFAZ_TOKEN`).
 
-Para o ambiente `prd` as variáveis vêm do processo: copie `docs/bruno/.env.example` para `docs/bruno/.env` (gitignored) e preencha `BASE_URL_PRD`; o token continua sendo o `secret` `gov_token`.
+Para o ambiente `prd` as variáveis vêm do processo: copie `docs/bruno/.env.example` para `docs/bruno/.env` (gitignored) e preencha `BASE_URL_PRD`; o único `secret` é o `gcp_token`.
 
 ## Token do Gov.br (sem celular)
 

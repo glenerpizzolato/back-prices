@@ -22,7 +22,6 @@ http:
           "days": 3
         }
       }
-  auth: inherit
 
 settings:
   encodeUrl: true
@@ -35,7 +34,8 @@ docs: |-
 
   - One request, one list of strings: each item becomes **one** call to `GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao` on SEFAZ, in parallel (max 5 at a time, internal to the service).
   - Item descriptions stay in **Portuguese**: they are searched against the free-text NF-e description from SEFAZ, so an English term returns nothing.
-  - The token comes from the `Authorization: Bearer <jwt>` header (the `gov_token` secret variable of the environment) and is forwarded to SEFAZ; the backend stores nothing. Without a request token it falls back to `SEFAZ_TOKEN` from `.env`, if set.
+  - No application token is needed: the route uses the SEFAZ token from the server (`SEFAZ_TOKEN`). An optional `Authorization: Bearer <jwt do Gov.br>` still wins when sent, but the collection does not store that token.
+  - In `prd` the request goes through the private Cloud Run: the collection-level header `X-Serverless-Authorization: Bearer {{gcp_token}}` carries the GCP identity token (`gcloud auth print-identity-token`).
   - `search` is optional and dynamic: `latitude`/`longitude` must be sent together, `radius_km` goes from 1 to 100 and `days` from 1 to 30. Omitted fields fall back to Santiago - RS (`-29.187964`/`-54.878119`), 10 km and 3 days. The effective window comes back in the response.
   - No description normalization, no price comparison between stores and no cache: the response carries SEFAZ's raw payload per item.
 

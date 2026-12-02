@@ -13,6 +13,11 @@ config:
         username: ""
         password: ""
       bypassProxy: ""
+
+request:
+  headers:
+    - name: X-Serverless-Authorization
+      value: "Bearer {{gcp_token}}"
 bundled: false
 extensions:
   bruno:

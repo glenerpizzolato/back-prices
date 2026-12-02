@@ -2,8 +2,3 @@ info:
   name: prices
   type: folder
   seq: 2
-
-request:
-  auth:
-    type: bearer
-    token: "{{gov_token}}"

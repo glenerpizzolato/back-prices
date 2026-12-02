@@ -5,7 +5,11 @@ info:
 
 http:
   method: DELETE
-  url: "{{base_url}}/v1/watch-items/{{watch_item_id}}"
+  url: "{{base_url}}/v1/watch-items/:watch_item_id"
+  params:
+    - name: watch_item_id
+      value: "1"
+      type: path
   auth: inherit
 
 settings:
