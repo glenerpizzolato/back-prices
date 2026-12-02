@@ -198,99 +198,12 @@ Nunca versione o `.env` nem tokens: o `.env` é gitignored.
 
 ## Deploy (GCP Cloud Run)
 
-O deploy segue o padrão dos outros serviços pessoais: GitHub Actions (WIF, sem chave JSON) → imagem no Artifact Registry → `terraform apply` → Cloud Run **privado**. Os arquivos ficam em `.github/workflows/` (`build.yml` e `deploy.yml`) e em `infra/terraform/`.
+O provisionamento único no GCP (APIs, SAs, Artifact Registry, bucket de state, WIF), os secrets do GitHub, o Cloud Run **privado**, como autorizar um cliente e validar estão em [`docs/deploy.md`](docs/deploy.md).
 
-### Pipeline
+- `build.yml`: push/PR na `main` → `go test ./...` e `go vet ./...`.
+- `deploy.yml`: manual (`workflow_dispatch`) → WIF, imagem no Artifact Registry e `terraform apply` que provisiona o Cloud Run.
 
-| Workflow | Quando roda | O que faz |
-| --- | --- | --- |
-| `build` | push/PR na `main` | `go mod download`, build, `go test ./...` e `go vet ./...` |
-| `deploy gcp` | manual (`workflow_dispatch`) | build e push da imagem com a tag do commit, e `terraform apply` no Cloud Run |
-
-### Provisionamento (uma vez no projeto GCP)
-
-Use `SERVICE_NAME=back-prices`, `SA_NAME=gh-b-prices-sa`, `REPO_NAME=glenerpizzolato/back-prices` e `PROVIDER=gh-provider-b-prices`. As variáveis do projeto (`GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_REGION`) já vêm do `~/dotfiles/.env`.
-
-```bash
-export SERVICE_NAME=back-prices
-export SA_NAME=gh-b-prices-sa
-export REPO_NAME=glenerpizzolato/back-prices
-export PROVIDER=gh-provider-b-prices
-
-gcloud services enable cloudresourcemanager.googleapis.com iam.googleapis.com \
-  iamcredentials.googleapis.com run.googleapis.com artifactregistry.googleapis.com \
-  --project="$GCP_PROJECT_ID"
-
-gcloud iam service-accounts create "$SA_NAME" --project="$GCP_PROJECT_ID"
-
-gcloud artifacts repositories create "$SERVICE_NAME" \
-  --repository-format=docker --project="$GCP_PROJECT_ID" \
-  --location="$GCP_REGION" --description="Docker repository for $SERVICE_NAME"
-
-gcloud storage buckets create gs://$GCP_PROJECT_ID-tf-state \
-  --project="$GCP_PROJECT_ID" --location="$GCP_REGION" \
-  --uniform-bucket-level-access || true
-
-for role in roles/run.admin roles/artifactregistry.writer roles/iam.serviceAccountAdmin \
-  roles/resourcemanager.projectIamAdmin roles/storage.admin roles/iam.serviceAccountUser; do
-  gcloud projects add-iam-policy-binding "$GCP_PROJECT_ID" \
-    --member="serviceAccount:$SA_NAME@$GCP_PROJECT_ID.iam.gserviceaccount.com" --role="$role"
-done
-
-gcloud iam workload-identity-pools create "gh-pool" \
-  --project="$GCP_PROJECT_ID" --location="global" \
-  --display-name="GitHub Actions Pool" || true
-
-gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
-  --project="$GCP_PROJECT_ID" --location="global" --workload-identity-pool="gh-pool" \
-  --display-name="GitHub Actions Provider" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository" \
-  --attribute-condition="assertion.repository == '$REPO_NAME'" \
-  --issuer-uri="https://token.actions.githubusercontent.com"
-
-MEMBER="principalSet://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/gh-pool/attribute.repository/$REPO_NAME"
-for role in roles/iam.workloadIdentityUser roles/iam.serviceAccountTokenCreator; do
-  gcloud iam service-accounts add-iam-policy-binding "$SA_NAME@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-    --project="$GCP_PROJECT_ID" --role="$role" --member="$MEMBER"
-done
-```
-
-O Artifact Registry e o bucket de state também são garantidos pelo workflow, então o `create` acima só acelera o primeiro deploy. A SA do app (`back-prices-app-sa`) é criada pelo Terraform.
-
-### Secrets do GitHub (environment `prd`)
-
-| Secret | Valor |
-| --- | --- |
-| `GCP_PROJECT_ID` | `glener-462118` |
-| `GCP_WIF_SA` | `gh-b-prices-sa@glener-462118.iam.gserviceaccount.com` |
-| `GCP_WIF_PROVIDER` | saída de `gcloud iam workload-identity-pools providers describe gh-provider-b-prices --project=$GCP_PROJECT_ID --location=global --workload-identity-pool=gh-pool --format="value(name)"` |
-| `LIB_CORE_DEPLOY_KEY` | deploy key (SSH) com leitura no `lib-core`, para o `go mod download` no runner e no Docker |
-| `DATABASE_URL` | connection string do Postgres de produção (as migrações rodam no boot) |
-| `SEFAZ_TOKEN` | JWT do Gov.br usado pelo check (ver validade abaixo) |
-| `DEEPSEEK_API_KEY` | chave do DeepSeek (vazia desliga o filtro) |
-| `DISCORD_WEBHOOK` | webhook do canal de alertas de preço |
-| `DISCORD_WEBHOOK_ALERTS` | webhook do canal de alertas operacionais (401 da SEFAZ) |
-
-### Disparar
-
-Aba **Actions** → workflow **deploy gcp** → **Run workflow**. O deploy é privado: sem `allUsers`. Para dar acesso a um cliente (scheduler ou Kong), rode o `terraform apply` com `-var="invoker_service_account=<email da SA>"` ou adicione o binding pelo `gcloud`.
-
-### Chamar o serviço privado
-
-```bash
-# identity token (JWT que começa com eyJ), nunca access token (ya29...)
-gcloud run services proxy back-prices --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --port=9090
-curl http://localhost:9090/health
-```
-
-Fora do proxy, a chamada precisa do header `X-Serverless-Authorization: Bearer <identity token>` para o IAM do Cloud Run; o `Authorization` fica livre para o JWT do Gov.br da aplicação.
-
-### Token do Gov.br no deploy
-
-O `SEFAZ_TOKEN` expira em ~1 h e hoje é uma env var do Cloud Run. Renovou o token, atualize o secret `SEFAZ_TOKEN` e rode o deploy de novo; para um hotfix, `gcloud run services update back-prices --update-env-vars SEFAZ_TOKEN=<jwt>` (o próximo `terraform apply` volta ao valor do secret). Quando o token vence, o check responde `502` e o alerta de 401 cai no `DISCORD_WEBHOOK_ALERTS`.
-
-O job do Cloud Scheduler que chama `POST /v1/watch-items/check` ainda não está no Terraform; quando existir, crie a SA do scheduler e passe o email em `invoker_service_account`.
-
+O `SEFAZ_TOKEN` expira em ~1 h e hoje é env var do Cloud Run: atualize o secret e redeploy (detalhes em [`docs/deploy.md`](docs/deploy.md#12-token-do-govbr-expira-em-1-h)). Quando vence, o check responde `502` e o alerta de 401 cai no `DISCORD_WEBHOOK_ALERTS`.
 
 ## Estrutura
 
@@ -307,6 +220,7 @@ internal/handlers/watchitems.go        CRUD de /v1/watch-items e rota de check
 internal/router/                       rotas, CORS e limite de concorrência
 internal/store/watchitems.go           persistência dos itens monitorados
 docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
+docs/deploy.md                         provisionamento GCP, secrets e deploy
 infra/terraform/                       Cloud Run privado, SA do app e IAM (terraform apply)
 .github/workflows/                     build.yml (build/test/vet) e deploy.yml (manual)
 docker-compose.yml                     Postgres local
