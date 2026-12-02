@@ -16,9 +16,9 @@ resource "google_cloud_run_v2_service" "api" {
   deletion_protection = false
 
   template {
-    # A run of POST /v1/watch-items/check is bounded by CHECK_TIMEOUT_SECONDS
-    # (240 by default), so the request timeout follows it with a margin.
-    timeout = "${var.check_timeout_seconds + 60}s"
+    # A watch list run is bounded by alerts.CheckTimeout (240s in the code), so
+    # the request timeout keeps a 60s margin over it.
+    timeout = "300s"
 
     scaling {
       max_instance_count = 3
@@ -55,16 +55,8 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.sefaz_token
       }
       env {
-        name  = "SEFAZ_TIMEOUT_SECONDS"
-        value = tostring(var.sefaz_timeout_seconds)
-      }
-      env {
         name  = "DEEPSEEK_API_KEY"
         value = var.deepseek_api_key
-      }
-      env {
-        name  = "DEEPSEEK_TIMEOUT_SECONDS"
-        value = tostring(var.deepseek_timeout_seconds)
       }
       env {
         name  = "DISCORD_WEBHOOK"
@@ -73,10 +65,6 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DISCORD_WEBHOOK_ALERTS"
         value = var.discord_alerts_webhook
-      }
-      env {
-        name  = "CHECK_TIMEOUT_SECONDS"
-        value = tostring(var.check_timeout_seconds)
       }
     }
   }

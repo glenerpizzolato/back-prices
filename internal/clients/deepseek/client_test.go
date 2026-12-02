@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/glenerpizzolato/back-prices/internal/alerts"
 )
@@ -21,7 +20,7 @@ func testOffers() []alerts.Offer {
 }
 
 func TestFilterWithoutAPIKeyKeepsEveryOffer(t *testing.T) {
-	client := NewClient("", "http://127.0.0.1:1", "deepseek-chat", time.Second)
+	client := NewClient("", "http://127.0.0.1:1")
 
 	offers, err := client.Filter(context.Background(), "frango", "1 kg, sem dorsal", testOffers())
 	if err != nil {
@@ -33,7 +32,7 @@ func TestFilterWithoutAPIKeyKeepsEveryOffer(t *testing.T) {
 }
 
 func TestFilterWithoutObservationsKeepsEveryOffer(t *testing.T) {
-	client := NewClient("key", "http://127.0.0.1:1", "deepseek-chat", time.Second)
+	client := NewClient("key", "http://127.0.0.1:1")
 
 	offers, err := client.Filter(context.Background(), "frango", "   ", testOffers())
 	if err != nil {
@@ -65,7 +64,7 @@ func TestFilterKeepsOnlyTheAcceptedOffers(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient("key", server.URL, "deepseek-chat", time.Second)
+	client := NewClient("key", server.URL)
 	offers, err := client.Filter(context.Background(), "frango", "1 kg, sem dorsal", testOffers())
 	if err != nil {
 		t.Fatalf("filter: %v", err)
@@ -104,7 +103,7 @@ func TestFilterDropsInvalidIndexes(t *testing.T) {
 	}))
 	defer server.Close()
 
-	offers, err := NewClient("key", server.URL, "deepseek-chat", time.Second).
+	offers, err := NewClient("key", server.URL).
 		Filter(context.Background(), "frango", "1 kg", testOffers())
 	if err != nil {
 		t.Fatalf("filter: %v", err)
@@ -123,7 +122,7 @@ func TestFilterAcceptsAnEmptyKeep(t *testing.T) {
 	}))
 	defer server.Close()
 
-	offers, err := NewClient("key", server.URL, "deepseek-chat", time.Second).
+	offers, err := NewClient("key", server.URL).
 		Filter(context.Background(), "frango", "1 kg", testOffers())
 	if err != nil {
 		t.Fatalf("filter: %v", err)
@@ -140,7 +139,7 @@ func TestFilterReturnsTheAPIError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := NewClient("secret-key", server.URL, "deepseek-chat", time.Second).
+	_, err := NewClient("secret-key", server.URL).
 		Filter(context.Background(), "frango", "1 kg", testOffers())
 	if err == nil {
 		t.Fatal("filter should fail")
@@ -161,7 +160,7 @@ func TestFilterRejectsAnInvalidAnswer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := NewClient("key", server.URL, "deepseek-chat", time.Second).
+	_, err := NewClient("key", server.URL).
 		Filter(context.Background(), "frango", "1 kg", testOffers())
 	if err == nil {
 		t.Fatal("filter should fail on a non-JSON answer")
@@ -174,7 +173,7 @@ func TestFilterWithoutChoicesFails(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := NewClient("key", server.URL, "deepseek-chat", time.Second).
+	_, err := NewClient("key", server.URL).
 		Filter(context.Background(), "frango", "1 kg", testOffers())
 	if err == nil || !strings.Contains(err.Error(), "no choices") {
 		t.Fatalf("error = %v", err)

@@ -150,12 +150,8 @@ func CheckWatchItems(cfg *config.Config, checker Checker) http.HandlerFunc {
 			return
 		}
 
-		ctx := r.Context()
-		if cfg.CheckTimeout > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, cfg.CheckTimeout)
-			defer cancel()
-		}
+		ctx, cancel := context.WithTimeout(r.Context(), alerts.CheckTimeout)
+		defer cancel()
 
 		report, err := checker.Check(ctx, token)
 		if err != nil {

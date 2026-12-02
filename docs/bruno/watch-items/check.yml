@@ -61,4 +61,4 @@ docs: |-
   - `notified` is `true` when the summary was handed to the Discord notifier (it is `false` without `DISCORD_WEBHOOK`).
   - `500` when `SEFAZ_TOKEN` is not set or the watch list cannot be read, `502` when **every** item failed (expired token, SEFAZ down) — the report still comes back in `data`, and the scheduler can mark the run as failed.
 
-  The run is bounded by `CHECK_TIMEOUT_SECONDS` (default 240).
+  The run is bounded by a fixed timeout in the code (240 s).

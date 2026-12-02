@@ -111,7 +111,7 @@ Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o
 }
 ```
 
-O cron **não** roda dentro deste serviço: um job externo chama `POST /v1/watch-items/check`. O run é limitado por `CHECK_TIMEOUT_SECONDS` (padrão 240). Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota responde `502` com o resumo em `data`, para o scheduler marcar a execução como falha; falha parcial continua `200`.
+O cron **não** roda dentro deste serviço: um job externo chama `POST /v1/watch-items/check`. O run é limitado por um timeout fixo no código (240 s, `alerts.CheckTimeout`). Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota responde `502` com o resumo em `data`, para o scheduler marcar a execução como falha; falha parcial continua `200`.
 
 Quando a SEFAZ responde `401` a qualquer item do check, além da falha do item o serviço manda um alerta de erro (`🚨`) no canal de `DISCORD_WEBHOOK_ALERTS`, avisando que o `SEFAZ_TOKEN` expirou ou foi revogado. Não há cooldown: cada 401 gera um alerta, então uma execução com vários itens pode mandar vários. Esse alerta é só do caminho da lista monitorada; 401 com token de usuário no `POST /v1/prices` não notifica.
 
@@ -181,17 +181,13 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `SERVICE_NAME` | `back-prices` | Nome usado nos logs e no embed do Discord |
 | `SEFAZ_BASE_URL` | `https://mprs.sefaz.rs.gov.br` | Base da API do Menor Preço |
 | `SEFAZ_TOKEN` | — | Token do Gov.br: fallback do `POST /v1/prices` quando a requisição não traz `Authorization` e **token único** do check, que não aceita header |
-| `SEFAZ_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à SEFAZ |
 | `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` | Conexão do Postgres |
 | `DISCORD_WEBHOOK` | — | Webhook do canal do ambiente; vazio desliga os alertas de preço |
 | `DISCORD_WEBHOOK_ALERTS` | — | Webhook do canal de alertas operacionais, usado no aviso de 401 da SEFAZ (token expirado); vazio desliga esse aviso |
 | `DEEPSEEK_API_KEY` | — | Chave do DeepSeek; vazia desliga o filtro por LLM (todas as ofertas entram) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Base da API do DeepSeek |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | Modelo usado no filtro |
-| `DEEPSEEK_TIMEOUT_SECONDS` | `30` | Timeout de cada chamada ao DeepSeek |
-| `CHECK_TIMEOUT_SECONDS` | `240` | Tempo máximo de um run de `POST /v1/watch-items/check` |
 
-A janela de busca (`latitude`, `longitude`, `radius_km`, `days`) e os limites de itens e concorrência **não** são variáveis de ambiente: a janela é dinâmica, por requisição (padrão de Santiago - RS em `internal/clients/sefaz/offers.go`), e os limites são constantes no código.
+A janela de busca (`latitude`, `longitude`, `radius_km`, `days`), os limites de itens e concorrência, os timeouts e o modelo do DeepSeek **não** são variáveis de ambiente: a janela é dinâmica, por requisição (padrão de Santiago - RS em `internal/clients/sefaz/offers.go`), e os limites, timeouts e o modelo são constantes no código (`sefaz.DefaultTimeout`, `deepseek.DefaultTimeout`, `deepseek.DefaultModel` e `alerts.CheckTimeout`).
 
 Nunca versione o `.env` nem tokens: o `.env` é gitignored.
 

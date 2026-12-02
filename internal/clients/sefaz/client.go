@@ -16,6 +16,11 @@ import (
 
 const searchPath = "/API/ConsultaMenorPreco/api/v1/Item/PorDescricao"
 
+// DefaultTimeout is the timeout of one SEFAZ call. It is a code constant, not
+// an environment variable: the API is fast (~0.3 s per term) and a deploy-time
+// knob would only make the check behave differently between environments.
+const DefaultTimeout = 20 * time.Second
+
 // origin is the Origin sent by the official Capacitor app. The API answers
 // without it, but keeping the same header avoids surprises if the server ever
 // starts checking the origin after authentication.

@@ -44,11 +44,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	sefazClient := sefaz.NewClient(cfg.SefazBaseURL, cfg.SefazTimeout)
+	sefazClient := sefaz.NewClient(cfg.SefazBaseURL, sefaz.DefaultTimeout)
 	watchItems := store.NewWatchItems(pool)
 	notifier := notify.New(cfg.DiscordWebhook, cfg.ServiceName, cfg.Env)
 	alertsNotifier := notify.New(cfg.DiscordAlertsWebhook, cfg.ServiceName, cfg.Env)
-	offerFilter := deepseek.NewClient(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, cfg.DeepSeekTimeout)
+	offerFilter := deepseek.NewClient(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL)
 	checker := alerts.NewChecker(
 		watchItems,
 		sefaz.NewPriceSource(sefazClient, sefaz.DefaultParams, alerts.NewTokenAlerter(alertsNotifier)),
@@ -71,7 +71,7 @@ func main() {
 		Handler:           router.NewRouter(cfg, sefazClient, watchItems, checker),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      cfg.CheckTimeout + 30*time.Second,
+		WriteTimeout:      alerts.CheckTimeout + 30*time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 

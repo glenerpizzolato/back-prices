@@ -29,6 +29,16 @@ Não invente ofertas: os índices precisam existir na lista recebida.
 Se nenhuma oferta atender, responda {"keep": []}.
 Se as observações não restringirem nada, mantenha todas as ofertas.`
 
+// DefaultModel is the chat model used by the filter. It is a code constant, not
+// an environment variable: the model is a property of the integration, not of
+// the deployment.
+const DefaultModel = "deepseek-chat"
+
+// DefaultTimeout is the timeout of one DeepSeek call. It is a code constant,
+// not an environment variable: a timeout is a property of the integration, not
+// of the deployment.
+const DefaultTimeout = 30 * time.Second
+
 // Client is a DeepSeek chat completions client. Without an API key it is inert
 // and the filter keeps every offer, so the service still runs locally.
 type Client struct {
@@ -38,12 +48,12 @@ type Client struct {
 	http    *http.Client
 }
 
-func NewClient(apiKey, baseURL, model string, timeout time.Duration) *Client {
+func NewClient(apiKey, baseURL string) *Client {
 	return &Client{
 		apiKey:  strings.TrimSpace(apiKey),
 		baseURL: strings.TrimRight(baseURL, "/"),
-		model:   model,
-		http:    &http.Client{Timeout: timeout},
+		model:   DefaultModel,
+		http:    &http.Client{Timeout: DefaultTimeout},
 	}
 }
 

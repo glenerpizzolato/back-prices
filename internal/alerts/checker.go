@@ -28,6 +28,11 @@ const (
 // price source and the LLM from a burst.
 const concurrency = 3
 
+// CheckTimeout bounds one full run of the watch list check. It is a code
+// constant, not an environment variable: the scheduler and the HTTP server both
+// depend on the same value, and a deploy-time knob would only let them drift.
+const CheckTimeout = 240 * time.Second
+
 // Offer is one price found by the source for an item.
 type Offer struct {
 	Description string

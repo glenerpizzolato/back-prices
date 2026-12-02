@@ -3,9 +3,7 @@ package config
 import (
 	"bufio"
 	"os"
-	"strconv"
 	"strings"
-	"time"
 )
 
 // Config holds the deployment settings of the service. Search parameters
@@ -18,7 +16,6 @@ type Config struct {
 
 	SefazBaseURL string
 	SefazToken   string
-	SefazTimeout time.Duration
 
 	DatabaseURL string
 
@@ -27,10 +24,6 @@ type Config struct {
 
 	DeepSeekAPIKey  string
 	DeepSeekBaseURL string
-	DeepSeekModel   string
-	DeepSeekTimeout time.Duration
-
-	CheckTimeout time.Duration
 }
 
 func Load() (*Config, error) {
@@ -43,7 +36,6 @@ func Load() (*Config, error) {
 
 		SefazBaseURL: getString("SEFAZ_BASE_URL", "https://mprs.sefaz.rs.gov.br"),
 		SefazToken:   os.Getenv("SEFAZ_TOKEN"),
-		SefazTimeout: time.Duration(getInt("SEFAZ_TIMEOUT_SECONDS", 20)) * time.Second,
 
 		DatabaseURL: getString("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"),
 
@@ -52,10 +44,6 @@ func Load() (*Config, error) {
 
 		DeepSeekAPIKey:  os.Getenv("DEEPSEEK_API_KEY"),
 		DeepSeekBaseURL: getString("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-		DeepSeekModel:   getString("DEEPSEEK_MODEL", "deepseek-chat"),
-		DeepSeekTimeout: time.Duration(getInt("DEEPSEEK_TIMEOUT_SECONDS", 30)) * time.Second,
-
-		CheckTimeout: time.Duration(getInt("CHECK_TIMEOUT_SECONDS", 240)) * time.Second,
 	}, nil
 }
 
@@ -93,12 +81,4 @@ func getString(key, fallback string) string {
 		return value
 	}
 	return fallback
-}
-
-func getInt(key string, fallback int) int {
-	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
-	if err != nil || value <= 0 {
-		return fallback
-	}
-	return value
 }

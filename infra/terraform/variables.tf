@@ -59,21 +59,3 @@ variable "discord_alerts_webhook" {
   sensitive   = true
   default     = ""
 }
-
-variable "sefaz_timeout_seconds" {
-  description = "Timeout of one SEFAZ call"
-  type        = number
-  default     = 20
-}
-
-variable "deepseek_timeout_seconds" {
-  description = "Timeout of one DeepSeek call"
-  type        = number
-  default     = 30
-}
-
-variable "check_timeout_seconds" {
-  description = "Timeout of one full run of POST /v1/watch-items/check"
-  type        = number
-  default     = 240
-}
