@@ -11,6 +11,11 @@ build-errors.log
 *.test
 coverage.out
 
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*
+infra/terraform/terraform.tfvars
+
 # Environment files
 .env
 

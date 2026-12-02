@@ -1,0 +1,89 @@
+name: deploy gcp
+
+on:
+  workflow_dispatch:
+
+env:
+  GOPRIVATE: github.com/glenerpizzolato/*
+  GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  GCP_REGION: us-central1
+  SERVICE_NAME: back-prices
+  REPOSITORY: back-prices
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prd
+    permissions:
+      contents: "read"
+      id-token: "write"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: SSH agent for private modules
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.LIB_CORE_DEPLOY_KEY }}
+
+      - name: Google Auth
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          token_format: "access_token"
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_WIF_SA }}
+
+      - name: Docker Auth
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Ensure Terraform State Bucket exists
+        run: |
+          gcloud storage buckets create gs://${{ env.GCP_PROJECT_ID }}-tf-state \
+            --project=${{ env.GCP_PROJECT_ID }} \
+            --location=${{ env.GCP_REGION }} \
+            --uniform-bucket-level-access || true
+
+      - name: Ensure Artifact Registry repository exists
+        run: |
+          gcloud artifacts repositories describe "${{ env.REPOSITORY }}" \
+            --project="${{ env.GCP_PROJECT_ID }}" \
+            --location="${{ env.GCP_REGION }}" >/dev/null 2>&1 || \
+          gcloud artifacts repositories create "${{ env.REPOSITORY }}" \
+            --repository-format=docker \
+            --project="${{ env.GCP_PROJECT_ID }}" \
+            --location="${{ env.GCP_REGION }}" \
+            --description="Docker repository for ${{ env.SERVICE_NAME }}"
+
+      - name: Build and Push Container
+        run: |-
+          docker build --ssh default -t ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:${{ github.sha }} .
+          docker push ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:${{ github.sha }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+
+      - name: Terraform Init
+        working-directory: ./infra/terraform
+        run: terraform init -backend-config="bucket=${{ env.GCP_PROJECT_ID }}-tf-state"
+
+      - name: Terraform Apply
+        working-directory: ./infra/terraform
+        run: |
+          terraform apply -auto-approve \
+            -var="gcp_project_id=${{ env.GCP_PROJECT_ID }}" \
+            -var="gcp_region=${{ env.GCP_REGION }}" \
+            -var="image_url=${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:${{ github.sha }}" \
+            -var="database_url=${{ secrets.DATABASE_URL }}" \
+            -var="sefaz_token=${{ secrets.SEFAZ_TOKEN }}" \
+            -var="deepseek_api_key=${{ secrets.DEEPSEEK_API_KEY }}" \
+            -var="discord_webhook=${{ secrets.DISCORD_WEBHOOK }}" \
+            -var="discord_alerts_webhook=${{ secrets.DISCORD_WEBHOOK_ALERTS }}"
