@@ -12,10 +12,9 @@ import (
 // (location, radius, window, item limits) are not here: they are dynamic and
 // belong to each request or to the code.
 type Config struct {
-	Port               string
-	ServiceName        string
-	Env                string
-	CORSAllowedOrigins []string
+	Port        string
+	ServiceName string
+	Env         string
 
 	SefazBaseURL string
 	SefazToken   string
@@ -38,10 +37,9 @@ func Load() (*Config, error) {
 	loadEnvFile()
 
 	return &Config{
-		Port:               getString("PORT", "8080"),
-		ServiceName:        getString("SERVICE_NAME", "back-prices"),
-		Env:                os.Getenv("ENV"),
-		CORSAllowedOrigins: getList("CORS_ALLOWED_ORIGINS"),
+		Port:        getString("PORT", "8080"),
+		ServiceName: getString("SERVICE_NAME", "back-prices"),
+		Env:         os.Getenv("ENV"),
 
 		SefazBaseURL: getString("SEFAZ_BASE_URL", "https://mprs.sefaz.rs.gov.br"),
 		SefazToken:   os.Getenv("SEFAZ_TOKEN"),
@@ -103,19 +101,4 @@ func getInt(key string, fallback int) int {
 		return fallback
 	}
 	return value
-}
-
-func getList(key string) []string {
-	raw := os.Getenv(key)
-	if raw == "" {
-		return nil
-	}
-
-	list := make([]string, 0)
-	for _, item := range strings.Split(raw, ",") {
-		if trimmed := strings.TrimSpace(item); trimmed != "" {
-			list = append(list, trimmed)
-		}
-	}
-	return list
 }

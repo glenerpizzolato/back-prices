@@ -179,7 +179,6 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `PORT` | `8080` | Porta do servidor |
 | `ENV` | — | Ambiente (`LOCAL`, `PRD`...) |
 | `SERVICE_NAME` | `back-prices` | Nome usado nos logs e no embed do Discord |
-| `CORS_ALLOWED_ORIGINS` | vazio (qualquer origem) | Origens permitidas, separadas por vírgula |
 | `SEFAZ_BASE_URL` | `https://mprs.sefaz.rs.gov.br` | Base da API do Menor Preço |
 | `SEFAZ_TOKEN` | — | Token do Gov.br: fallback do `POST /v1/prices` quando a requisição não traz `Authorization` e **token único** do check, que não aceita header |
 | `SEFAZ_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à SEFAZ |
@@ -217,7 +216,7 @@ internal/config/config.go              configuração via ambiente/.env
 internal/db/                           conexão e migrações do Postgres
 internal/handlers/prices.go            POST /v1/prices
 internal/handlers/watchitems.go        CRUD de /v1/watch-items e rota de check
-internal/router/                       rotas, CORS e limite de concorrência
+internal/router/                       rotas e limite de concorrência
 internal/store/watchitems.go           persistência dos itens monitorados
 docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
 docs/deploy.md                         provisionamento GCP, secrets e deploy

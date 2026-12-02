@@ -26,7 +26,5 @@ func NewRouter(cfg *config.Config, sefazClient *sefaz.Client, items handlers.Wat
 	mux.HandleFunc("PUT /v1/watch-items/{id}", handlers.UpdateWatchItem(items))
 	mux.HandleFunc("DELETE /v1/watch-items/{id}", handlers.DeleteWatchItem(items))
 
-	handler := CORSMiddleware(cfg.CORSAllowedOrigins)(mux)
-	handler = ConcurrencyLimitMiddleware(100)(handler)
-	return handler
+	return ConcurrencyLimitMiddleware(100)(mux)
 }
