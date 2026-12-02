@@ -63,14 +63,21 @@ type establishment struct {
 	} `json:"localizacao"`
 }
 
+// TokenWarner is notified when the API rejects the service token, so the
+// operator can refresh SEFAZ_TOKEN before the whole watch list fails.
+type TokenWarner interface {
+	TokenRejected(endpoint, message string)
+}
+
 // PriceSource searches the Menor Preço API for one item and returns its offers.
 type PriceSource struct {
 	client *Client
 	params SearchParams
+	warner TokenWarner
 }
 
-func NewPriceSource(client *Client, params SearchParams) *PriceSource {
-	return &PriceSource{client: client, params: params}
+func NewPriceSource(client *Client, params SearchParams, warner TokenWarner) *PriceSource {
+	return &PriceSource{client: client, params: params, warner: warner}
 }
 
 // SearchOffers calls PorDescricao for one item and turns the payload into
@@ -83,6 +90,9 @@ func (p *PriceSource) SearchOffers(ctx context.Context, token, item string) ([]a
 		return nil, err
 	}
 	if response.StatusCode != http.StatusOK {
+		if response.StatusCode == http.StatusUnauthorized && p.warner != nil {
+			p.warner.TokenRejected(searchPath, response.ErrorMessage())
+		}
 		return nil, fmt.Errorf("SEFAZ returned %d: %s", response.StatusCode, response.ErrorMessage())
 	}
 

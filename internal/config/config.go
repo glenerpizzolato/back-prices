@@ -23,7 +23,8 @@ type Config struct {
 
 	DatabaseURL string
 
-	DiscordWebhook string
+	DiscordWebhook       string
+	DiscordAlertsWebhook string
 
 	DeepSeekAPIKey  string
 	DeepSeekBaseURL string
@@ -48,7 +49,8 @@ func Load() (*Config, error) {
 
 		DatabaseURL: getString("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"),
 
-		DiscordWebhook: os.Getenv("DISCORD_WEBHOOK"),
+		DiscordWebhook:       os.Getenv("DISCORD_WEBHOOK"),
+		DiscordAlertsWebhook: os.Getenv("DISCORD_WEBHOOK_ALERTS"),
 
 		DeepSeekAPIKey:  os.Getenv("DEEPSEEK_API_KEY"),
 		DeepSeekBaseURL: getString("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),

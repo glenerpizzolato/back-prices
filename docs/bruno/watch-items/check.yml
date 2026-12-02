@@ -27,6 +27,8 @@ docs: |-
 
   The SEFAZ token is **always the server one**: the check runs with `SEFAZ_TOKEN` from the environment and takes no `Authorization` header. A request header is ignored. The token expires in about 1 h, so it has to be refreshed in the environment (`.env` locally, secret on the deploy).
 
+  When SEFAZ answers `401` for any item, the run also sends an error alert (`🚨`) to the `DISCORD_WEBHOOK_ALERTS` channel saying the `SEFAZ_TOKEN` expired or was revoked. There is no cooldown: every 401 sends one alert, so a run with several items can send several. A 401 with a user token on `POST /v1/prices` does not notify.
+
   `200` response:
 
   ```json

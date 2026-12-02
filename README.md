@@ -113,6 +113,8 @@ Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o
 
 O cron **não** roda dentro deste serviço: um job externo chama `POST /v1/watch-items/check`. O run é limitado por `CHECK_TIMEOUT_SECONDS` (padrão 240). Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota responde `502` com o resumo em `data`, para o scheduler marcar a execução como falha; falha parcial continua `200`.
 
+Quando a SEFAZ responde `401` a qualquer item do check, além da falha do item o serviço manda um alerta de erro (`🚨`) no canal de `DISCORD_WEBHOOK_ALERTS`, avisando que o `SEFAZ_TOKEN` expirou ou foi revogado. Não há cooldown: cada 401 gera um alerta, então uma execução com vários itens pode mandar vários. Esse alerta é só do caminho da lista monitorada; 401 com token de usuário no `POST /v1/prices` não notifica.
+
 ### Logs do check
 
 O check loga cada etapa em JSON (`slog`), o que permite acompanhar uma execução pelo log do serviço:
@@ -148,7 +150,7 @@ Cada entrada tem `texDesc` (descrição), `vlrItem` (valor), `vlrDescItem` (desc
 
 ```bash
 docker compose up -d postgres   # Postgres 15 em localhost:5432
-cp .env.example .env            # preencha SEFAZ_TOKEN, DEEPSEEK_API_KEY e, se for testar alerta, DISCORD_WEBHOOK
+cp .env.example .env            # preencha SEFAZ_TOKEN, DEEPSEEK_API_KEY e, se for testar alerta, DISCORD_WEBHOOK e DISCORD_WEBHOOK_ALERTS
 go run ./cmd/api                # http://localhost:8080
 ```
 
@@ -182,7 +184,8 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `SEFAZ_TOKEN` | — | Token do Gov.br: fallback do `POST /v1/prices` quando a requisição não traz `Authorization` e **token único** do check, que não aceita header |
 | `SEFAZ_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à SEFAZ |
 | `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` | Conexão do Postgres |
-| `DISCORD_WEBHOOK` | — | Webhook do canal do ambiente; vazio desliga os alertas |
+| `DISCORD_WEBHOOK` | — | Webhook do canal do ambiente; vazio desliga os alertas de preço |
+| `DISCORD_WEBHOOK_ALERTS` | — | Webhook do canal de alertas operacionais, usado no aviso de 401 da SEFAZ (token expirado); vazio desliga esse aviso |
 | `DEEPSEEK_API_KEY` | — | Chave do DeepSeek; vazia desliga o filtro por LLM (todas as ofertas entram) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Base da API do DeepSeek |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | Modelo usado no filtro |

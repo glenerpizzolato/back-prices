@@ -47,16 +47,20 @@ func main() {
 	sefazClient := sefaz.NewClient(cfg.SefazBaseURL, cfg.SefazTimeout)
 	watchItems := store.NewWatchItems(pool)
 	notifier := notify.New(cfg.DiscordWebhook, cfg.ServiceName, cfg.Env)
+	alertsNotifier := notify.New(cfg.DiscordAlertsWebhook, cfg.ServiceName, cfg.Env)
 	offerFilter := deepseek.NewClient(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, cfg.DeepSeekTimeout)
 	checker := alerts.NewChecker(
 		watchItems,
-		sefaz.NewPriceSource(sefazClient, sefaz.DefaultParams),
+		sefaz.NewPriceSource(sefazClient, sefaz.DefaultParams, alerts.NewTokenAlerter(alertsNotifier)),
 		offerFilter,
 		notifier,
 	)
 
 	if !notifier.Enabled() {
 		logger.Warn("DISCORD_WEBHOOK is not set: alerts are disabled")
+	}
+	if !alertsNotifier.Enabled() {
+		logger.Warn("DISCORD_WEBHOOK_ALERTS is not set: the SEFAZ 401 alert is disabled")
 	}
 	if !offerFilter.Enabled() {
 		logger.Warn("DEEPSEEK_API_KEY is not set: offers are not filtered by the observations")

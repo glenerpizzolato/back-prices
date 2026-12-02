@@ -170,13 +170,56 @@ func TestSearchOffersReturnsTheAPIError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams)
+	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams, nil)
 	_, err := source.SearchOffers(context.Background(), "token", "arroz")
 	if err == nil {
 		t.Fatal("search should fail")
 	}
 	if got := err.Error(); got != "SEFAZ returned 401: Authorization has been denied for this request." {
 		t.Errorf("error = %q", got)
+	}
+}
+
+func TestSearchOffersWarnsOnUnauthorized(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"message":"Authorization has been denied for this request."}`))
+	}))
+	defer server.Close()
+
+	warner := &fakeWarner{}
+	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams, warner)
+
+	if _, err := source.SearchOffers(context.Background(), "expired", "arroz"); err == nil {
+		t.Fatal("search should fail")
+	}
+
+	if len(warner.calls) != 1 {
+		t.Fatalf("warnings = %d, want 1", len(warner.calls))
+	}
+	call := warner.calls[0]
+	if call.endpoint != searchPath {
+		t.Errorf("endpoint = %q, want %q", call.endpoint, searchPath)
+	}
+	if call.message != "Authorization has been denied for this request." {
+		t.Errorf("message = %q", call.message)
+	}
+}
+
+func TestSearchOffersDoesNotWarnOnOtherErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+
+	warner := &fakeWarner{}
+	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams, warner)
+
+	if _, err := source.SearchOffers(context.Background(), "token", "arroz"); err == nil {
+		t.Fatal("search should fail")
+	}
+	if len(warner.calls) != 0 {
+		t.Errorf("warnings = %d, want 0", len(warner.calls))
 	}
 }
 
@@ -189,7 +232,7 @@ func TestSearchOffersParsesTheResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams)
+	source := NewPriceSource(NewClient(server.URL, 5*time.Second), DefaultParams, nil)
 	offers, err := source.SearchOffers(context.Background(), "token", "arroz")
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -197,4 +240,17 @@ func TestSearchOffersParsesTheResponse(t *testing.T) {
 	if len(offers) != 2 || offers[0].Price != 3.79 {
 		t.Fatalf("offers = %+v", offers)
 	}
+}
+
+type warnerCall struct {
+	endpoint string
+	message  string
+}
+
+type fakeWarner struct {
+	calls []warnerCall
+}
+
+func (f *fakeWarner) TokenRejected(endpoint, message string) {
+	f.calls = append(f.calls, warnerCall{endpoint: endpoint, message: message})
 }
