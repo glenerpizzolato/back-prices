@@ -61,7 +61,8 @@ Um item monitorado tem quatro campos de negócio:
 O `item` é o termo enviado à SEFAZ; as `observations` só filtram o que voltou. A API devolve no máximo as 100 notas mais baratas do termo, então um produto mais caro pode nem aparecer: `item: "frango"` traz empanado, steak, ração e cortes baratos, mas normalmente nenhum peito; para monitorar peito, use `item: "peito de frango"`. Se o filtro descartar tudo (`offers_kept: 0` no log), o item não tem oferta válida e não alerta.
 
 ```
-POST /v1/watch-items/check        (a rota que o scheduler chama, sem header de auth)
+POST /v1/watch-items/check/cron         (a rota que o scheduler chama: enfileira a task e responde 202)
+POST /v1/watch-items/check        (o worker: roda o check de verdade, chamado pela task do Cloud Tasks)
 ```
 
 A rota usa sempre o `SEFAZ_TOKEN` do ambiente; não aceita `Authorization` do cliente.
@@ -111,9 +112,13 @@ Sem nada abaixo do alvo, o canal fica em silêncio. Quando o preço volta para o
 }
 ```
 
-O cron **não** roda dentro deste serviço: um job externo chama `POST /v1/watch-items/check`. O run é limitado por um timeout fixo no código (240 s, `alerts.CheckTimeout`). Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota responde `502` com o resumo em `data`, para o scheduler marcar a execução como falha; falha parcial continua `200`.
+O cron **não** roda dentro deste serviço: um job externo (Cloud Scheduler) chama `POST /v1/watch-items/check/cron`, que **enfileira uma task no Cloud Tasks e responde `202` na hora**. O Cloud Tasks chama `POST /v1/watch-items/check` de volta, que roda o check **dentro de uma requisição** — é isso que mantém `cpu_idle = true` no Cloud Run: o serviço não precisa de CPU ligada fora de requisição. O `202` existe porque o run é limitado por um timeout fixo no código (240 s, `alerts.CheckTimeout`) e o `attempt_deadline` padrão do Cloud Scheduler HTTP é 180 s.
 
-Quando a SEFAZ responde `401` a qualquer item do check, além da falha do item o serviço manda um alerta de erro (`🚨`) no canal de `DISCORD_WEBHOOK_ALERTS`, avisando que o `SEFAZ_TOKEN` expirou ou foi revogado. Não há cooldown: cada 401 gera um alerta, então uma execução com vários itens pode mandar vários. Esse alerta é só do caminho da lista monitorada; 401 com token de usuário no `POST /v1/prices` não notifica.
+A fila é `b-prices-default-queue` (1 task concorrente), com 5 tentativas, backoff de 60 s a 600 s e `dispatch_deadline` padrão de 10 min, folgado sobre os 240 s do run. Quando **todos** os itens falham (token expirado, SEFAZ fora), a rota de check responde `502` e o Cloud Tasks tenta de novo; falha parcial continua `200`. A task tem nome fixo (`watch-items-check`): o Cloud Tasks deduplica nomes por cerca de 1 h, então um disparo duplo (retry do scheduler, chamada manual) não abre duas execuções.
+
+Fora de produção, a rota de cron só **loga** o envio — assim um `go run` local não enfileira uma task que rodaria o check de produção.
+
+Quando a SEFAZ responde `401` a qualquer item do check, além da falha do item o serviço manda um alerta de erro (`🚨`) no canal de `DISCORD_WEBHOOK_ALERTS`, avisando que o `SEFAZ_TOKEN` expirou ou foi revogado. Não há cooldown: cada 401 gera um alerta, então uma execução com vários itens pode mandar vários. Esse alerta é só do caminho da lista monitorada; 401 com token de usuário no `POST /v1/prices` não notifica. Como o Cloud Tasks tenta de novo quando o check responde `502`, um token vencido pode gerar até 5 rodadas de alertas antes de a task desistir — é o `max_attempts` da fila.
 
 ### Logs do check
 
@@ -144,7 +149,8 @@ Cada entrada tem `texDesc` (descrição), `vlrItem` (valor), `vlrDescItem` (desc
 | `POST` | `/v1/watch-items` | Cria um item monitorado (`item` e `price` obrigatórios). |
 | `PUT` | `/v1/watch-items/{id}` | Atualiza um item; campo omitido mantém o valor atual. |
 | `DELETE` | `/v1/watch-items/{id}` | Remove um item. |
-| `POST` | `/v1/watch-items/check` | Roda a lista ativa e devolve o resumo da execução. |
+| `POST` | `/v1/watch-items/check` | Roda a lista ativa e devolve o resumo da execução (chamada pela task do Cloud Tasks). |
+| `POST` | `/v1/watch-items/check/cron` | Enfileira o check no Cloud Tasks e responde `202` (chamada pelo scheduler). |
 
 ## Rodando localmente
 
@@ -186,6 +192,9 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `DISCORD_WEBHOOK_ALERTS` | — | Webhook do canal de alertas operacionais, usado no aviso de 401 da SEFAZ (token expirado); vazio desliga esse aviso |
 | `DEEPSEEK_API_KEY` | — | Chave do DeepSeek; vazia desliga o filtro por LLM (todas as ofertas entram) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Base da API do DeepSeek |
+| `GCP_PROJECT_ID` | — | Projeto do Cloud Tasks usado pela rota de cron; sem ele (e fora de produção) a rota só loga o envio |
+| `GCP_LOCATION` | `us-central1` | Região da fila do Cloud Tasks |
+| `SERVICE_URL` | — | URL do serviço, alvo e audience do token OIDC da task; o Terraform preenche com a URL determinística |
 
 A janela de busca (`latitude`, `longitude`, `radius_km`, `days`), os limites de itens e concorrência, os timeouts e o modelo do DeepSeek **não** são variáveis de ambiente: a janela é dinâmica, por requisição (padrão de Santiago - RS em `internal/clients/sefaz/offers.go`), e os limites, timeouts e o modelo são constantes no código (`sefaz.DefaultTimeout`, `deepseek.DefaultTimeout`, `deepseek.DefaultModel` e `alerts.CheckTimeout`).
 
@@ -211,12 +220,13 @@ internal/clients/deepseek/client.go    filtro de ofertas via LLM
 internal/config/config.go              configuração via ambiente/.env
 internal/db/                           conexão e migrações do Postgres
 internal/handlers/prices.go            POST /v1/prices
-internal/handlers/watchitems.go        CRUD de /v1/watch-items e rota de check
+internal/handlers/watchitems.go        CRUD de /v1/watch-items, rota de check e rota de cron
+internal/tasks/tasks.go                enfileira o check no Cloud Tasks (ou log-only fora de produção)
 internal/router/                       rotas e limite de concorrência
 internal/store/watchitems.go           persistência dos itens monitorados
 docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
 docs/deploy.md                         provisionamento GCP, secrets e deploy
-infra/terraform/                       Cloud Run privado, SA do app e IAM (terraform apply)
+infra/terraform/                       Cloud Run privado, SA do app, fila do Cloud Tasks e IAM
 .github/workflows/                     build.yml (build/test/vet) e deploy.yml (manual)
 docker-compose.yml                     Postgres local
 .air.toml                              hot reload do air
@@ -226,7 +236,7 @@ docker-compose.yml                     Postgres local
 
 A coleção executável das rotas fica em [`docs/bruno`](docs/bruno). Abra a pasta no Bruno, selecione o ambiente (`local` ou `prd`) e preencha a variável secreta `gcp_token` com um identity token do Cloud Run (`gcloud auth print-identity-token`, começa com `eyJ`). Ela vai no header de coleção `X-Serverless-Authorization` e é um `secret` do Bruno, com o valor guardado no app, fora do repositório. No `local` ela fica vazia.
 
-A pasta `watch-items` tem o CRUD e o check (o update e o delete usam o path param `:watch_item_id`, com o valor de exemplo na própria requisição), e a pasta `prices` tem a busca sob demanda. Nenhuma rota do serviço usa JWT de usuário: o `POST /v1/prices` usa o `SEFAZ_TOKEN` do servidor, e o check também; o token do Gov.br é configurado direto na aplicação (`SEFAZ_TOKEN`).
+A pasta `watch-items` tem o CRUD, o `check` e o `cron` (o update e o delete usam o path param `:watch_item_id`, com o valor de exemplo na própria requisição), e a pasta `prices` tem a busca sob demanda. Nenhuma rota do serviço usa JWT de usuário: o `POST /v1/prices` usa o `SEFAZ_TOKEN` do servidor, e o check também; o token do Gov.br é configurado direto na aplicação (`SEFAZ_TOKEN`). O `cron` **não** roda o check: ele enfileira a task no Cloud Tasks e responde `202`, então no ambiente local ele só loga o envio.
 
 A pasta `sefaz` chama a API do Menor Preço (SEFAZ-RS) **direto**, sem passar pelo back-prices, para inspecionar o payload bruto e depurar um termo: `search by description` é o `GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao`. Ela usa `sefaz_base_url` (fixa em `https://mprs.sefaz.rs.gov.br`) e o secret `SEFAZ_TOKEN` (o mesmo access token da aplicação, ~1 h, gerado com `go run ./cmd/govtoken`), nos dois ambientes. O header de coleção `X-Serverless-Authorization` é sobrescrito vazio nessa pasta, para o identity token do GCP nunca ir para a SEFAZ.
 

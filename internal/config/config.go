@@ -24,6 +24,13 @@ type Config struct {
 
 	DeepSeekAPIKey  string
 	DeepSeekBaseURL string
+
+	// GCPProjectID, GCPLocation and ServiceURL are what the cron route needs to
+	// enqueue the check in Cloud Tasks. The queue and task names are code
+	// constants (internal/tasks).
+	GCPProjectID string
+	GCPLocation  string
+	ServiceURL   string
 }
 
 func Load() (*Config, error) {
@@ -44,7 +51,19 @@ func Load() (*Config, error) {
 
 		DeepSeekAPIKey:  os.Getenv("DEEPSEEK_API_KEY"),
 		DeepSeekBaseURL: getString("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+
+		GCPProjectID: os.Getenv("GCP_PROJECT_ID"),
+		GCPLocation:  getString("GCP_LOCATION", "us-central1"),
+		ServiceURL:   os.Getenv("SERVICE_URL"),
 	}, nil
+}
+
+// IsProduction tells whether the process runs in the deployed environment. It is
+// what decides between the real Cloud Tasks enqueuer and the log-only one,
+// because GCP_PROJECT_ID is exported in every local shell (dotfiles .env) and
+// cannot tell local from production.
+func (c *Config) IsProduction() bool {
+	return c.Env == "PRODUCTION"
 }
 
 // loadEnvFile copies .env into the process environment without overriding

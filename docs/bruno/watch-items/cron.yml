@@ -1,0 +1,38 @@
+info:
+  name: cron
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{base_url}}/v1/watch-items/check/cron"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Triggers the watch list check **in the background**: enqueues a Cloud Tasks task and answers `202` right away.
+
+  This is the route the Cloud Scheduler job calls. It does **not** run the check: Cloud Tasks calls `POST /v1/watch-items/check` back, which is where the 240s run happens, inside a request (so the service keeps `cpu_idle = true` and needs no always-on CPU). The split exists because the Cloud Scheduler HTTP `attempt_deadline` defaults to 180s, shorter than the run.
+
+  The task has a fixed name (`watch-items-check`), so Cloud Tasks deduplicates a double trigger for about 1 hour instead of opening a second run.
+
+  Queue `b-prices-default-queue`: 1 concurrent dispatch, 5 attempts, backoff from 60s to 600s, dispatch deadline of 10 min.
+
+  `202` response:
+
+  ```json
+  {
+    "status": 202,
+    "message": "check scheduled",
+    "data": null
+  }
+  ```
+
+  - `202` means the task was accepted by Cloud Tasks, not that the check finished (or that it will succeed). The result lives in the service logs and, when every item fails, in the `DISCORD_WEBHOOK_ALERTS` channel.
+  - `202` with message `check already scheduled` when Cloud Tasks deduplicated the task name: a run is already queued.
+  - `502` when the enqueue fails (Cloud Tasks unavailable, queue missing or IAM missing): the run did not start.
+  - Outside production (`ENV != PRODUCTION`) the service only logs the enqueue, so a local call answers `202` without creating anything.

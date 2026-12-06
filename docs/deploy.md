@@ -4,11 +4,11 @@ Guia de provisionamento único do `back-prices` no GCP e do deploy pelo GitHub A
 
 ```
 código → build da imagem → Artifact Registry → Terraform apply → Cloud Run (privado)
-                                                                     ↑
-                                                   scheduler/Kong (quando existir)
+                                                                     ↑        ↑
+                                                     Cloud Tasks (cron)┘      └ scheduler/Kong (quando existir)
 ```
 
-O Cloud Run sobe **privado**: sem `allUsers`, e o Terraform só cria o binding de `roles/run.invoker` se `invoker_service_account` for passado. O scheduler do check ainda não está no Terraform.
+O Cloud Run sobe **privado**: sem `allUsers`, e o Terraform só cria o binding de `roles/run.invoker` se `invoker_service_account` for passado. O job do Cloud Scheduler ainda não está no Terraform, mas o **caminho do cron** está: `infra/terraform/tasks.tf` cria a fila do Cloud Tasks, a SA da task e os bindings de IAM.
 
 ## 0. Variáveis do provisionamento
 
@@ -97,6 +97,7 @@ gcloud storage buckets create "gs://$GCP_PROJECT_ID-tf-state" \
 ```bash
 for role in \
   roles/run.admin \
+  roles/cloudtasks.queueAdmin \
   roles/artifactregistry.writer \
   roles/iam.serviceAccountAdmin \
   roles/resourcemanager.projectIamAdmin \
@@ -107,6 +108,8 @@ for role in \
     --role="$role"
 done
 ```
+
+`roles/cloudtasks.queueAdmin` é o que permite ao Terraform criar a fila do cron e os bindings de IAM dela (seção 11.1). A SA do app recebe, pelo Terraform, só `roles/cloudtasks.enqueuer` na fila e `roles/iam.serviceAccountUser` na SA da task.
 
 ## 7. Criar o pool e o provider de Workload Identity
 
@@ -201,7 +204,7 @@ O `deploy.yml` passa `DATABASE_URL`, `SEFAZ_TOKEN`, `DEEPSEEK_API_KEY`, `DISCORD
       https://<service-url>/health
     ```
 
-## 11. Autorizar um cliente a invocar (scheduler ou Kong)
+## 11. Autorizar um cliente a invocar (scheduler, Cloud Tasks ou Kong)
 
 O Terraform cria o `google_cloud_run_v2_service_iam_member` só quando `invoker_service_account` é informado:
 
@@ -224,7 +227,37 @@ gcloud run services add-iam-policy-binding back-prices \
   --role="roles/run.invoker"
 ```
 
-O job do Cloud Scheduler que chama `POST /v1/watch-items/check` ainda não está no Terraform. Quando existir, crie a SA do scheduler, conceda `roles/run.invoker` nela e configure o alvo com OIDC. Nome sugerido pela convenção: `b-prices-daily-check-watch-items`.
+## 11.1. Caminho do cron (Cloud Tasks)
+
+`infra/terraform/tasks.tf` provisiona tudo o que o cron precisa, sem depender de `invoker_service_account`:
+
+| Recurso | Nome / valor |
+| --- | --- |
+| Fila | `b-prices-default-queue` (local `watch_items_queue`), 1 dispatch concorrente |
+| Task | nome fixo `watch-items-check`, chamada `POST <service_url>/v1/watch-items/check` |
+| SA da task | `back-prices-tasks-sa` (só `roles/run.invoker` no serviço) |
+| Retry | 5 tentativas, backoff de 60 s a 600 s |
+| Enqueue | `roles/cloudtasks.enqueuer` na fila para a SA do app |
+
+O fluxo: o scheduler chama `POST /v1/watch-items/check/cron`, que enfileira a task e responde `202`; o Cloud Tasks chama `POST /v1/watch-items/check`, dentro de uma requisição — por isso o serviço continua com `cpu_idle = true` (sem CPU ligada fora de requisição, sem custo de instância ociosa).
+
+O nome da fila e o da task são **constantes no código** (`tasks.Queue` e `tasks.CheckTaskName`, em `internal/tasks/tasks.go`) e repetidos no `locals` de `tasks.tf`: não são env var nem `-var`, para os dois não divergirem. Se renomear, mude os dois juntos. A task tem nome fixo de propósito: o Cloud Tasks deduplica o nome por cerca de 1 h, então um disparo duplo não abre duas execuções.
+
+O `SERVICE_URL` (env var do Cloud Run) usa a **URL determinística** do serviço (`https://<service_name>-<project_number>.<region>.run.app`), que o Terraform monta com `data.google_project.current.number`. Ela pode ser calculada antes do serviço existir, então não há ciclo entre a env var e o próprio Cloud Run. A task usa essa URL como alvo e como `audience` do token OIDC; a rota de check ignora o token, ele só existe para o Cloud Run aceitar a chamada.
+
+Permissões: a SA do app precisa de `roles/cloudtasks.enqueuer` na fila e de `roles/iam.serviceAccountUser` na `back-prices-tasks-sa` (para o Cloud Tasks assinar o OIDC com ela); a `back-prices-tasks-sa` precisa só de `roles/run.invoker` no serviço. Tudo no Terraform.
+
+Validar depois do apply:
+
+```bash
+gcloud tasks queues describe b-prices-default-queue --location="$GCP_REGION" --project="$GCP_PROJECT_ID"
+
+# dispara o caminho inteiro: 202 na hora, run alguns segundos depois
+curl -s -X POST -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" \
+  -H "Content-Type: application/json" -d '{}' https://<service-url>/v1/watch-items/check/cron
+```
+
+O job do Cloud Scheduler em si ainda **não** está no Terraform. Quando criar, aponte para `/v1/watch-items/check/cron` (e não `/check`), com `attempt_deadline` de 60 s — o ack é imediato. Nome sugerido pela convenção: `b-prices-daily-check-watch-items`.
 
 ## 12. Token do Gov.br (expira em ~1 h)
 

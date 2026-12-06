@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/glenerpizzolato/back-prices/internal/alerts"
 	"github.com/glenerpizzolato/back-prices/internal/clients/sefaz"
 	"github.com/glenerpizzolato/back-prices/internal/config"
 	"github.com/glenerpizzolato/back-prices/internal/store"
+	"github.com/glenerpizzolato/back-prices/internal/tasks"
 )
 
 const (
@@ -166,6 +168,40 @@ func CheckWatchItems(cfg *config.Config, checker Checker) http.HandlerFunc {
 			return
 		}
 		JSONResponse(w, http.StatusOK, "check completed", report)
+	}
+}
+
+// CheckEnqueuer hands the check to the worker. Cloud Tasks calls
+// CheckWatchItems as a new request, so the run gets CPU for its whole length
+// even with cpu_idle=true.
+type CheckEnqueuer interface {
+	EnqueueCheck(ctx context.Context) error
+}
+
+// enqueueTimeout bounds the enqueue call. The cron route exists to answer fast:
+// the scheduler must not wait for the 240s run, so a slow enqueue fails the
+// trigger instead of holding the request.
+const enqueueTimeout = 10 * time.Second
+
+// CronWatchItems enqueues the check and answers 202 right away. The run happens
+// in the background, when Cloud Tasks calls CheckWatchItems, so the client
+// (scheduler or manual call) never waits for the full check.
+func CronWatchItems(enqueuer CheckEnqueuer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), enqueueTimeout)
+		defer cancel()
+
+		err := enqueuer.EnqueueCheck(ctx)
+		switch {
+		case errors.Is(err, tasks.ErrAlreadyScheduled):
+			// Cloud Tasks deduplicated the task name: a run is already queued.
+			JSONResponse(w, http.StatusAccepted, "check already scheduled", nil)
+		case err != nil:
+			slog.Default().Error("failed to enqueue the watch items check", "error", err)
+			JSONError(w, http.StatusBadGateway, "failed to schedule the check")
+		default:
+			JSONResponse(w, http.StatusAccepted, "check scheduled", nil)
+		}
 	}
 }
 

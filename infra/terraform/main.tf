@@ -3,6 +3,17 @@ provider "google" {
   region  = var.gcp_region
 }
 
+locals {
+  # Deterministic Cloud Run URL, the one the Cloud Run docs recommend for
+  # service-to-service calls: it can be built before the service exists, so the
+  # service receives its own URL (task target and OIDC audience) without a
+  # Terraform cycle. The check route ignores the token: it only exists so Cloud
+  # Run accepts the call.
+  service_url = "https://${var.service_name}-${data.google_project.current.number}.${var.gcp_region}.run.app"
+}
+
+data "google_project" "current" {}
+
 resource "google_service_account" "app_sa" {
   account_id   = "back-prices-app-sa"
   display_name = "Service Account for back-prices"
@@ -65,6 +76,20 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DISCORD_WEBHOOK_ALERTS"
         value = var.discord_alerts_webhook
+      }
+      # Cron path: the route enqueues a Cloud Tasks task (queue and task names
+      # are code constants) and answers 202; the task calls the check route back.
+      env {
+        name  = "GCP_PROJECT_ID"
+        value = var.gcp_project_id
+      }
+      env {
+        name  = "GCP_LOCATION"
+        value = var.gcp_region
+      }
+      env {
+        name  = "SERVICE_URL"
+        value = local.service_url
       }
     }
   }

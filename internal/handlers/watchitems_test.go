@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/glenerpizzolato/back-prices/internal/alerts"
 	"github.com/glenerpizzolato/back-prices/internal/config"
 	"github.com/glenerpizzolato/back-prices/internal/store"
+	"github.com/glenerpizzolato/back-prices/internal/tasks"
 )
 
 type fakeWatchStore struct {
@@ -437,5 +439,55 @@ func TestCheckWatchItemsKeeps200WhenTheListIsEmpty(t *testing.T) {
 		http.MethodPost, "/v1/watch-items/check", "", nil)
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want %d", status, http.StatusOK)
+	}
+}
+
+type fakeEnqueuer struct {
+	mu    sync.Mutex
+	calls int
+	err   error
+}
+
+func (f *fakeEnqueuer) EnqueueCheck(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.calls++
+	return f.err
+}
+
+func TestCronWatchItemsEnqueuesAndAnswers202(t *testing.T) {
+	enqueuer := &fakeEnqueuer{}
+
+	status, _ := callWatchHandler(t, CronWatchItems(enqueuer),
+		http.MethodPost, "/v1/watch-items/check/cron", "", nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", status, http.StatusAccepted)
+	}
+	if enqueuer.calls != 1 {
+		t.Fatalf("enqueue calls = %d, want 1", enqueuer.calls)
+	}
+}
+
+func TestCronWatchItemsKeeps202WhenTheCheckIsAlreadyScheduled(t *testing.T) {
+	enqueuer := &fakeEnqueuer{err: fmt.Errorf("wrap: %w", tasks.ErrAlreadyScheduled)}
+
+	status, envelope := callWatchHandler(t, CronWatchItems(enqueuer),
+		http.MethodPost, "/v1/watch-items/check/cron", "", nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", status, http.StatusAccepted)
+	}
+	if envelope.Message != "check already scheduled" {
+		t.Errorf("message = %q, want %q", envelope.Message, "check already scheduled")
+	}
+}
+
+func TestCronWatchItemsAnswers502WhenTheEnqueueFails(t *testing.T) {
+	enqueuer := &fakeEnqueuer{err: errors.New("cloud tasks unavailable")}
+
+	status, _ := callWatchHandler(t, CronWatchItems(enqueuer),
+		http.MethodPost, "/v1/watch-items/check/cron", "", nil)
+	if status != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", status, http.StatusBadGateway)
 	}
 }
