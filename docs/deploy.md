@@ -257,7 +257,7 @@ curl -s -X POST -H "X-Serverless-Authorization: Bearer $(gcloud auth print-ident
   -H "Content-Type: application/json" -d '{}' https://<service-url>/v1/watch-items/check/cron
 ```
 
-O job do Cloud Scheduler em si ainda **não** está no Terraform. Quando criar, aponte para `/v1/watch-items/check/cron` (e não `/check`), com `attempt_deadline` de 60 s — o ack é imediato. Nome sugerido pela convenção: `b-prices-daily-check-watch-items`.
+O job do Cloud Scheduler em si ainda **não** está no Terraform. Quando criar, aponte para `/v1/watch-items/check/cron` (e não `/check`), com `attempt_deadline` de 60 s — o ack é imediato. Nome do job no cron-job.org: `b-prices-days-of-the-week-09-and-15-watch-items-check-cron`.
 
 ## 12. Token do Gov.br (expira em ~1 h)
 
