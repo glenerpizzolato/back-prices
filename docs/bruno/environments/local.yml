@@ -3,3 +3,9 @@ variables:
   - name: base_url
     value: http://localhost:8080
     description: ""
+  - name: sefaz_base_url
+    value: https://mprs.sefaz.rs.gov.br
+    description: Base da API Menor Preço (SEFAZ-RS), usada pela pasta sefaz
+  - secret: true
+    name: SEFAZ_TOKEN
+    description: Access token do Gov.br (~1 h), o mesmo SEFAZ_TOKEN da aplicação. Gere com `go run ./cmd/govtoken`

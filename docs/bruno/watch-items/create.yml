@@ -11,7 +11,7 @@ http:
     data: |-
       {
         "item": "frango",
-        "observations": "peito de frango, 1 kg, sem dorsal",
+        "observations": "coxa de frango sem dorsal 1kg",
         "emoji": "🍗",
         "price": 9.00
       }

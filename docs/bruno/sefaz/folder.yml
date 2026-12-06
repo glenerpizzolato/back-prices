@@ -1,0 +1,16 @@
+info:
+  name: sefaz
+  type: folder
+  seq: 4
+
+request:
+  auth:
+    type: bearer
+    token: "{{SEFAZ_TOKEN}}"
+  headers:
+    - name: X-Serverless-Authorization
+      value: ""
+    - name: Accept
+      value: "application/json, text/plain, */*"
+    - name: Origin
+      value: capacitor://localhost

@@ -1,0 +1,58 @@
+info:
+  name: search by description
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{sefaz_base_url}}/API/ConsultaMenorPreco/api/v1/Item/PorDescricao?pesquisa.descricao=salsichão misto&pesquisa.latitude=-29.187964&pesquisa.longitude=-54.878119&pesquisa.nroKmDistancia=10&pesquisa.nroDiaPrz=3&pesquisa.ordenarPor=0&pesquisa.ordem=0"
+  params:
+    - name: pesquisa.descricao
+      value: salsichão misto
+      type: query
+    - name: pesquisa.latitude
+      value: "-29.187964"
+      type: query
+    - name: pesquisa.longitude
+      value: "-54.878119"
+      type: query
+    - name: pesquisa.nroKmDistancia
+      value: "10"
+      type: query
+    - name: pesquisa.nroDiaPrz
+      value: "3"
+      type: query
+    - name: pesquisa.ordenarPor
+      value: "0"
+      type: query
+    - name: pesquisa.ordem
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  Direct call to the Menor Preço (SEFAZ-RS) API, bypassing back-prices. This is the exact endpoint the service proxies, so it is the way to inspect SEFAZ's raw answer and debug a term.
+
+  - One request, one item: `pesquisa.descricao` is compared with the free-text NF-e description, so it must stay in **Portuguese** (an English term returns nothing).
+  - Auth is the Gov.br access token in `Authorization: Bearer {{SEFAZ_TOKEN}}` (folder auth). It is the `SEFAZ_TOKEN` secret, the same value the application uses (`SEFAZ_TOKEN`), and it expires in ~1 h. Generate it with `go run ./cmd/govtoken -out /tmp/gov_token.txt` and paste it into the secret.
+  - `pesquisa.latitude`/`pesquisa.longitude`: search center. The defaults here are Santiago - RS, the same window the service uses (`internal/clients/sefaz/offers.go`).
+  - `pesquisa.nroKmDistancia`: radius in km (1..100). `pesquisa.nroDiaPrz`: receipts from the last N days (1..30).
+  - `pesquisa.ordenarPor`/`pesquisa.ordem`: `0`/`0` returns the 100 cheapest receipts, the app default.
+  - The folder sends `Origin: capacitor://localhost` and `Accept: application/json, text/plain, */*`, the headers of the official Capacitor app. The API answers without them, but this keeps parity with the client.
+  - The collection-level `X-Serverless-Authorization` (Cloud Run identity token) is overridden empty by the folder: SEFAZ is external and has no Cloud Run, so the GCP token is never sent there.
+
+  `200` response: the same list twice, `itens` (one entry per receipt) and `itensComAgrupamento` (one entry per product and establishment, with `qtdAgrupados` counting the receipts). The grouped list is smaller and loses nothing, so the service prefers it.
+
+  Useful fields per item:
+
+  - `texDesc`: product description. `vlrItem`: unit price. `vlrDescItem`: discount (informational). `nomeUnidCom`: unit.
+  - `estabelecimento.nomeFant` / `nomeContrib`: market name. `nomeLograd`/`nroLograd`, `nomeBairro`, `nomeMunic`, `siglaUf`: address. `kmDistancia`: distance from the search center. `nroLatitude`/`nroLongitude` (also `localizacao.latitude`/`localizacao.longitude`): coordinates.
+
+  `401` with `{"message":"Authorization has been denied for this request."}` means the token expired or was revoked: run `go run ./cmd/govtoken` again and update `SEFAZ_TOKEN`.

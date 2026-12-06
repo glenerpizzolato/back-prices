@@ -226,9 +226,11 @@ docker-compose.yml                     Postgres local
 
 A coleção executável das rotas fica em [`docs/bruno`](docs/bruno). Abra a pasta no Bruno, selecione o ambiente (`local` ou `prd`) e preencha a variável secreta `gcp_token` com um identity token do Cloud Run (`gcloud auth print-identity-token`, começa com `eyJ`). Ela vai no header de coleção `X-Serverless-Authorization` e é um `secret` do Bruno, com o valor guardado no app, fora do repositório. No `local` ela fica vazia.
 
-A pasta `watch-items` tem o CRUD e o check (o update e o delete usam o path param `:watch_item_id`, com o valor de exemplo na própria requisição), e a pasta `prices` tem a busca sob demanda. Nenhuma rota da coleção usa JWT de usuário: o `POST /v1/prices` usa o `SEFAZ_TOKEN` do servidor, e o check também. O token do Gov.br não fica na coleção; ele é configurado direto na aplicação (`SEFAZ_TOKEN`).
+A pasta `watch-items` tem o CRUD e o check (o update e o delete usam o path param `:watch_item_id`, com o valor de exemplo na própria requisição), e a pasta `prices` tem a busca sob demanda. Nenhuma rota do serviço usa JWT de usuário: o `POST /v1/prices` usa o `SEFAZ_TOKEN` do servidor, e o check também; o token do Gov.br é configurado direto na aplicação (`SEFAZ_TOKEN`).
 
-Para o ambiente `prd` as variáveis vêm do processo: copie `docs/bruno/.env.example` para `docs/bruno/.env` (gitignored) e preencha `BASE_URL_PRD`; o único `secret` é o `gcp_token`.
+A pasta `sefaz` chama a API do Menor Preço (SEFAZ-RS) **direto**, sem passar pelo back-prices, para inspecionar o payload bruto e depurar um termo: `search by description` é o `GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao`. Ela usa `sefaz_base_url` (fixa em `https://mprs.sefaz.rs.gov.br`) e o secret `SEFAZ_TOKEN` (o mesmo access token da aplicação, ~1 h, gerado com `go run ./cmd/govtoken`), nos dois ambientes. O header de coleção `X-Serverless-Authorization` é sobrescrito vazio nessa pasta, para o identity token do GCP nunca ir para a SEFAZ.
+
+Para o ambiente `prd` as variáveis vêm do processo: copie `docs/bruno/.env.example` para `docs/bruno/.env` (gitignored) e preencha `BASE_URL_PRD`; os secrets são `gcp_token` e `SEFAZ_TOKEN`.
 
 ## Token do Gov.br (sem celular)
 
