@@ -8,12 +8,12 @@
 
 Backend do meu monitor de preços de supermercado em **Santiago - RS**. Ele cruza uma lista de produtos com os preços realmente praticados nos mercados da região — os dados vêm das notas fiscais do programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS) — e avisa no **Discord** (que cai como notificação no celular) quando algum item entra em oferta de verdade, abaixo do preço que eu defini como aceitável.
 
-Promoção de verdade é a que saiu na nota fiscal: o serviço ignora placa, encarte e oferta vencida e compara o preço efetivamente praticado.
+A foto é a prova de que funcionou: a oferta que estava na loja é a mesma que o serviço encontrou nas notas fiscais e entregou no alerta, com produto, preço, mercado, endereço e mapa.
 
-| 🏷️ A promoção maquiada | 📲 O aviso no celular | 💬 O resumo no Discord |
+| 🏷️ A oferta na loja | 📲 O aviso no celular | 💬 Os detalhes no Discord |
 | :---: | :---: | :---: |
-| <img src="docs/readme/market_promotion.jpg" width="200" alt="Placa de super oferta em um mercado"> | <img src="docs/readme/phone_notification.jpg" width="200" alt="Notificação do b-prices na tela do celular"> | <img src="docs/readme/discord_notification.jpg" width="440" alt="Embed de alerta de preço no canal do Discord"> |
-| A placa diz uma coisa; a nota fiscal, outra. | O alerta chega no celular pelo Discord. | O embed traz produto, preço, mercado, endereço e mapa. |
+| <img src="docs/readme/market_promotion.jpg" width="200" alt="Oferta de coxa e sobrecoxa de frango no mercado"> | <img src="docs/readme/phone_notification.jpg" width="200" alt="Notificação do b-prices na tela do celular"> | <img src="docs/readme/discord_notification.jpg" width="440" alt="Embed de alerta de preço no canal do Discord"> |
+| A promoção real, encontrada pela nota fiscal. | O alerta chega no celular pelo Discord. | O embed confirma produto, preço, mercado, endereço e mapa. |
 
 ## Por que
 
@@ -23,7 +23,7 @@ Em vez de varrer encartes, o serviço parte de uma fonte objetiva — as notas f
 
 ## O que ele faz
 
-- 🧾 **Preços reais via Nota Fiscal**: os dados vêm das notas emitidas pelo programa Menor Preço, então a comparação não depende de encarte, placa ou promoção vencida.
+- 🧾 **Preços reais via Nota Fiscal**: os dados vêm das notas emitidas pelo programa Menor Preço, então o alerta reflete o preço que foi realmente praticado — não um encarte ou uma placa desatualizada.
 - 🎯 **Preço-alvo personalizado**: eu escolho quais produtos monitorar e defino o valor máximo que aceito pagar por cada um.
 - 📍 **Filtro por distância**: a busca respeita um raio máximo a partir da minha localização (10 km por padrão na lista monitorada) e o alerta mostra a distância até a loja — ninguém merece atravessar a cidade por centavos.
 - 🤖 **LLM leve na triagem**: um modelo pequeno aplica regras específicas por item (ex.: manter só a Heineken de um tamanho e ignorar o resto).
