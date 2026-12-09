@@ -170,7 +170,7 @@ func TestSearchPricesRejectsInvalidWindow(t *testing.T) {
 		"latitude out of range":      `{"items":["arroz"],"search":{"latitude":91,"longitude":-54.8}}`,
 		"longitude out of range":     `{"items":["arroz"],"search":{"latitude":-29.1,"longitude":181}}`,
 		"radius too small":           `{"items":["arroz"],"search":{"radius_km":0}}`,
-		"radius too large":           `{"items":["arroz"],"search":{"radius_km":101}}`,
+		"radius too large":           `{"items":["arroz"],"search":{"radius_km":31}}`,
 		"days too small":             `{"items":["arroz"],"search":{"days":0}}`,
 		"days too large":             `{"items":["arroz"],"search":{"days":31}}`,
 	}

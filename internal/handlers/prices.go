@@ -21,7 +21,8 @@ const (
 	maxItems     = 20
 	concurrency  = 5
 
-	maxRadiusKm = 100
+	// maxRadiusKm is the SEFAZ limit: the API rejects anything above 30 km.
+	maxRadiusKm = 30
 	maxDays     = 30
 )
 

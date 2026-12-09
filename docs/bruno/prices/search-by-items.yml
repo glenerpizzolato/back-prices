@@ -36,7 +36,8 @@ docs: |-
   - Item descriptions stay in **Portuguese**: they are searched against the free-text NF-e description from SEFAZ, so an English term returns nothing.
   - No application token is needed: the route uses the SEFAZ token from the server (`SEFAZ_TOKEN`). An optional `Authorization: Bearer <jwt do Gov.br>` still wins when sent, but the collection does not store that token.
   - In `prd` the request goes through the private Cloud Run: the collection-level header `X-Serverless-Authorization: Bearer {{gcp_token}}` carries the GCP identity token (`gcloud auth print-identity-token`).
-  - `search` is optional and dynamic: `latitude`/`longitude` must be sent together, `radius_km` goes from 1 to 100 and `days` from 1 to 30. Omitted fields fall back to Santiago - RS (`-29.187964`/`-54.878119`), 10 km and 3 days. The effective window comes back in the response.
+  - `search` is optional and dynamic: `latitude`/`longitude` must be sent together, `radius_km` goes from 1 to 30 (SEFAZ limit) and `days` from 1 to 30. Omitted fields fall back to the service default window (`internal/clients/sefaz/offers.go`, 10 km and 3 days). The effective window comes back in the response.
+  - The API answers for the states served by Menor Preço (AC, AL, AP, CE, DF, ES, PA, PE, PI, RJ, RN, RS, RO, RR, SC, SE, TO as of Dec/2026). For the others (AM, BA, GO, MA, MG, MS, MT, PB, PR, SP) SEFAZ returns `400` with "este estado não faz parte do projeto Menor Preço RS".
   - No description normalization, no price comparison between stores and no cache: the response carries SEFAZ's raw payload per item.
 
   `200` response (one result per item, in the request order):

@@ -6,7 +6,7 @@
 ![Cloud Run](https://img.shields.io/badge/Cloud%20Run-GCP-4285F4?logo=googlecloud&logoColor=white)
 ![Discord](https://img.shields.io/badge/alertas-Discord-5865F2?logo=discord&logoColor=white)
 
-Backend do meu monitor de preços de supermercado em **Santiago - RS**. Ele cruza uma lista de produtos com os preços realmente praticados nos mercados da região — os dados vêm das notas fiscais do programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS) — e avisa no **Discord** (que cai como notificação no celular) quando algum item entra em oferta de verdade, abaixo do preço que eu defini como aceitável.
+Backend do meu monitor de preços de supermercado no **Brasil**. Ele cruza uma lista de produtos com os preços realmente praticados nos mercados da região — os dados vêm das notas fiscais do programa **Menor Preço** (Nota Fiscal Gaúcha, SEFAZ-RS) — e avisa no **Discord** (que cai como notificação no celular) quando algum item entra em oferta de verdade, abaixo do preço que eu defini como aceitável.
 
 A foto é a prova de que funcionou: a oferta que estava na loja é a mesma que o serviço encontrou nas notas fiscais e entregou no alerta, com produto, preço, mercado, endereço e mapa.
 
@@ -25,9 +25,18 @@ Em vez de varrer encartes, o serviço parte de uma fonte objetiva — as notas f
 
 - 🧾 **Preços reais via Nota Fiscal**: os dados vêm das notas emitidas pelo programa Menor Preço, então o alerta reflete o preço que foi realmente praticado — não um encarte ou uma placa desatualizada.
 - 🎯 **Preço-alvo personalizado**: eu escolho quais produtos monitorar e defino o valor máximo que aceito pagar por cada um.
-- 📍 **Filtro por distância**: a busca respeita um raio máximo a partir da minha localização (10 km por padrão na lista monitorada) e o alerta mostra a distância até a loja — ninguém merece atravessar a cidade por centavos.
+- 📍 **Filtro por distância**: a busca respeita um raio máximo a partir da minha localização (até 30 km, limite da SEFAZ) e o alerta mostra a distância até a loja — ninguém merece atravessar a cidade por centavos.
 - 🤖 **LLM leve na triagem**: um modelo pequeno aplica regras específicas por item (ex.: manter só a Heineken de um tamanho e ignorar o resto).
 - 📲 **Alerta onde eu já estou**: o resumo chega no Discord, com produto, preço, mercado, endereço, distância e link do mapa.
+
+## Cobertura
+
+A busca é feita por coordenada, então o serviço não é preso a uma cidade: funciona em todo o Brasil onde o programa Menor Preço tem dados. Teste feito em dez/2026:
+
+- **Atende**: AC, AL, AP, CE, DF, ES, PA, PE, PI, RJ, RN, RS, RO, RR, SC, SE e TO.
+- **Ainda não atende**: AM, BA, GO, MA, MG, MS, MT, PB, PR e SP — nesses estados a SEFAZ responde `400` com "este estado não faz parte do projeto Menor Preço RS".
+
+A busca sob demanda recebe a localização por requisição. A lista monitorada usa a janela padrão do código (`sefaz.DefaultParams`), que pode ser ajustada para a sua região em [`internal/clients/sefaz/offers.go`](internal/clients/sefaz/offers.go).
 
 ## Como funciona
 
@@ -55,7 +64,7 @@ Authorization: Bearer <jwt do Gov.br>
 
 - Cada item vira uma chamada `GET /API/ConsultaMenorPreco/api/v1/Item/PorDescricao` na SEFAZ, executada em paralelo (até 5 por vez, fixo no código).
 - O token do usuário é repassado para a SEFAZ e nunca é armazenado. Se a requisição não trouxer `Authorization`, o backend usa `SEFAZ_TOKEN` do ambiente (útil para rodar localmente).
-- O `search` é opcional e dinâmico: `latitude`/`longitude` andam juntos, `radius_km` vai de 1 a 100 e `days` de 1 a 30. O que não for enviado cai no padrão de Santiago - RS, 10 km e 3 dias, e a janela efetiva volta na resposta.
+- O `search` é opcional e dinâmico: `latitude`/`longitude` andam juntos, `radius_km` vai de 1 a 30 (limite da SEFAZ) e `days` de 1 a 30. O que não for enviado cai no padrão do código (`sefaz.DefaultParams`), e a janela efetiva volta na resposta.
 - A resposta traz o payload bruto da SEFAZ por item, na mesma ordem da lista.
 
 ```json
@@ -92,7 +101,7 @@ POST /v1/watch-items/check/cron    (a rota que o scheduler chama: enfileira a ta
 POST /v1/watch-items/check         (o worker: roda o check de verdade, chamado pela task do Cloud Tasks)
 ```
 
-A rota usa sempre o `SEFAZ_TOKEN` do ambiente; não aceita `Authorization` do cliente.
+A rota usa sempre o `SEFAZ_TOKEN` do ambiente; não aceita `Authorization` do cliente. A janela também é fixa: o check usa o `sefaz.DefaultParams` do código, não a janela enviada no `POST /v1/prices` — para monitorar outra região, ajuste essas coordenadas em [`internal/clients/sefaz/offers.go`](internal/clients/sefaz/offers.go).
 
 Para cada item ativo:
 
@@ -232,7 +241,7 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `GCP_LOCATION` | `us-central1` | Região da fila do Cloud Tasks |
 | `SERVICE_URL` | — | URL do serviço, alvo e audience do token OIDC da task; o Terraform preenche com a URL determinística |
 
-A janela de busca (`latitude`, `longitude`, `radius_km`, `days`), os limites de itens e concorrência, os timeouts e o modelo do DeepSeek **não** são variáveis de ambiente: a janela é dinâmica, por requisição (padrão de Santiago - RS em `internal/clients/sefaz/offers.go`), e os limites, timeouts e o modelo são constantes no código (`sefaz.DefaultTimeout`, `deepseek.DefaultTimeout`, `deepseek.DefaultModel` e `alerts.CheckTimeout`).
+A janela de busca (`latitude`, `longitude`, `radius_km`, `days`), os limites de itens e concorrência, os timeouts e o modelo do DeepSeek **não** são variáveis de ambiente: a janela é dinâmica, por requisição (o padrão de desenvolvimento fica em `internal/clients/sefaz/offers.go`), e os limites, timeouts e o modelo são constantes no código (`sefaz.DefaultTimeout`, `deepseek.DefaultTimeout`, `deepseek.DefaultModel` e `alerts.CheckTimeout`).
 
 Nunca versione o `.env` nem tokens: o `.env` é gitignored.
 
