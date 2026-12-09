@@ -1,13 +1,40 @@
 # back-prices
 
-Backend do comparador de preços de supermercado de Santiago - RS, sobre os dados do programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS).
+[![build](https://github.com/glenerpizzolato/back-prices/actions/workflows/build.yml/badge.svg)](https://github.com/glenerpizzolato/back-prices/actions/workflows/build.yml)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
+![Postgres](https://img.shields.io/badge/Postgres-15-4169E1?logo=postgresql&logoColor=white)
+![Cloud Run](https://img.shields.io/badge/Cloud%20Run-GCP-4285F4?logo=googlecloud&logoColor=white)
+![Discord](https://img.shields.io/badge/alertas-Discord-5865F2?logo=discord&logoColor=white)
 
-O serviço tem duas partes:
+Backend do meu monitor de preços de supermercado em **Santiago - RS**. Ele cruza uma lista de produtos com os preços realmente praticados nos mercados da região — os dados vêm das notas fiscais do programa **Menor Preço** da Nota Fiscal Gaúcha (SEFAZ-RS) — e avisa no **Discord** (que cai como notificação no celular) quando algum item entra em oferta de verdade, abaixo do preço que eu defini como aceitável.
+
+Promoção de verdade é a que saiu na nota fiscal: o serviço ignora placa, encarte e oferta vencida e compara o preço efetivamente praticado.
+
+| 🏷️ A promoção maquiada | 📲 O aviso no celular | 💬 O resumo no Discord |
+| :---: | :---: | :---: |
+| <img src="docs/readme/market_promotion.jpg" width="200" alt="Placa de super oferta em um mercado"> | <img src="docs/readme/phone_notification.jpg" width="200" alt="Notificação do b-prices na tela do celular"> | <img src="docs/readme/discord_notification.jpg" width="440" alt="Embed de alerta de preço no canal do Discord"> |
+| A placa diz uma coisa; a nota fiscal, outra. | O alerta chega no celular pelo Discord. | O embed traz produto, preço, mercado, endereço e mapa. |
+
+## Por que
+
+Cansado de perder ofertas e de cair em promoção maquiada, resolvi construir meu próprio serviço de monitoramento de preços: ele me avisa automaticamente quando um produto da minha lista entra em oferta real nos mercados da região.
+
+Em vez de varrer encartes, o serviço parte de uma fonte objetiva — as notas fiscais emitidas — e deixa o resto comigo: eu escolho o que monitorar, quanto aceito pagar e até que distância vale a pena ir.
+
+## O que ele faz
+
+- 🧾 **Preços reais via Nota Fiscal**: os dados vêm das notas emitidas pelo programa Menor Preço, então a comparação não depende de encarte, placa ou promoção vencida.
+- 🎯 **Preço-alvo personalizado**: eu escolho quais produtos monitorar e defino o valor máximo que aceito pagar por cada um.
+- 📍 **Filtro por distância**: a busca respeita um raio máximo a partir da minha localização (10 km por padrão na lista monitorada) e o alerta mostra a distância até a loja — ninguém merece atravessar a cidade por centavos.
+- 🤖 **LLM leve na triagem**: um modelo pequeno aplica regras específicas por item (ex.: manter só a Heineken de um tamanho e ignorar o resto).
+- 📲 **Alerta onde eu já estou**: o resumo chega no Discord, com produto, preço, mercado, endereço, distância e link do mapa.
+
+## Como funciona
+
+O serviço tem duas partes que compartilham o mesmo cliente da SEFAZ:
 
 1. **Busca sob demanda** (`POST /v1/prices`): recebe uma lista de itens e devolve o payload bruto da SEFAZ por item. É um proxy stateless, sem banco.
 2. **Lista monitorada** (`/v1/watch-items`): os itens vigiados ficam no Postgres com o preço-alvo e as observações do que o produto precisa ser. A rota de check consulta a SEFAZ, usa um LLM para descartar as ofertas que não batem com as observações e, quando o menor preço válido fica **abaixo do alvo**, manda um resumo para o Discord.
-
-## Como funciona
 
 ### Busca sob demanda
 
@@ -45,7 +72,7 @@ Authorization: Bearer <jwt do Gov.br>
 }
 ```
 
-Falha em um item não derruba os outros: a resposta continua `200`, com `success: false` e o motivo em `error`. Erros do pedido em si: `401` sem token, `400` com corpo inválido, lista vazia, mais de 20 itens ou `search` inválido, `429` quando o limite de requisições simultâneas do servidor é atingido.
+Falha em um item não derruba os outros: a resposta continua `200`, com `success: false` e o motivo em `error`. Erros do pedido em si: `401` sem token, `400` com corpo inválido, lista vazia, mais de 20 itens ou `search` inválido, e `429` quando o limite de requisições simultâneas do servidor é atingido.
 
 ### Lista monitorada e alertas
 
@@ -61,8 +88,8 @@ Um item monitorado tem quatro campos de negócio:
 O `item` é o termo enviado à SEFAZ; as `observations` só filtram o que voltou. A API devolve no máximo as 100 notas mais baratas do termo, então um produto mais caro pode nem aparecer: `item: "frango"` traz empanado, steak, ração e cortes baratos, mas normalmente nenhum peito; para monitorar peito, use `item: "peito de frango"`. Se o filtro descartar tudo (`offers_kept: 0` no log), o item não tem oferta válida e não alerta.
 
 ```
-POST /v1/watch-items/check/cron         (a rota que o scheduler chama: enfileira a task e responde 202)
-POST /v1/watch-items/check        (o worker: roda o check de verdade, chamado pela task do Cloud Tasks)
+POST /v1/watch-items/check/cron    (a rota que o scheduler chama: enfileira a task e responde 202)
+POST /v1/watch-items/check         (o worker: roda o check de verdade, chamado pela task do Cloud Tasks)
 ```
 
 A rota usa sempre o `SEFAZ_TOKEN` do ambiente; não aceita `Authorization` do cliente.
@@ -154,6 +181,13 @@ Cada entrada tem `texDesc` (descrição), `vlrItem` (valor), `vlrDescItem` (desc
 
 ## Rodando localmente
 
+Pré-requisitos:
+
+- Go 1.26+.
+- Docker (para o Postgres do `docker-compose.yml`).
+- Acesso ao módulo privado `github.com/glenerpizzolato/lib-core` (usado nos alertas). Sem ele, o `go mod download` falha — configure sua chave SSH no GitHub.
+- Opcional: [air](https://github.com/air-verse/air) para hot reload.
+
 ```bash
 docker compose up -d postgres   # Postgres 15 em localhost:5432
 cp .env.example .env            # preencha SEFAZ_TOKEN, DEEPSEEK_API_KEY e, se for testar alerta, DISCORD_WEBHOOK e DISCORD_WEBHOOK_ALERTS
@@ -162,13 +196,15 @@ go run ./cmd/api                # http://localhost:8080
 
 As migrações rodam no start (idempotentes): a tabela `watch_items` é criada se não existir e a coluna `emoji` é adicionada se faltar.
 
-Com hot reload ([air](https://github.com/air-verse/air)):
+Com hot reload:
 
 ```bash
 air                    # usa o .air.toml: recompila e reinicia ao salvar um .go
 ```
 
 Se o `air` não estiver instalado: `go install github.com/air-verse/air@latest` (o binário fica em `$(go env GOPATH)/bin`).
+
+Exemplo de uso:
 
 ```bash
 curl -X POST http://localhost:8080/v1/watch-items \
@@ -213,6 +249,7 @@ O `SEFAZ_TOKEN` expira em ~1 h e hoje é env var do Cloud Run: atualize o secret
 
 ```
 cmd/api/main.go                        entrada do servidor
+cmd/govtoken/main.go                   login no Gov.br pelo navegador e troca do code pelo token
 internal/alerts/checker.go             regra do check: filtro, comparação e resumo do alerta
 internal/clients/sefaz/client.go       cliente da API do Menor Preço
 internal/clients/sefaz/offers.go       parsing do payload em ofertas
@@ -226,6 +263,7 @@ internal/router/                       rotas e limite de concorrência
 internal/store/watchitems.go           persistência dos itens monitorados
 docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
 docs/deploy.md                         provisionamento GCP, secrets e deploy
+docs/readme/                           capturas usadas neste README
 infra/terraform/                       Cloud Run privado, SA do app, fila do Cloud Tasks e IAM
 .github/workflows/                     build.yml (build/test/vet) e deploy.yml (manual)
 docker-compose.yml                     Postgres local
@@ -256,4 +294,5 @@ O token vale ~1 h. Guarde o `refresh_token` impresso (se vier) e renove com `go 
 
 ```bash
 go test ./...
+go vet ./...
 ```
