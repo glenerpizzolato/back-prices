@@ -91,6 +91,21 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "SERVICE_URL"
         value = local.service_url
       }
+      # Telemetry (Grafana Cloud via OTLP). Empty endpoint disables it and the
+      # service keeps logging to stdout only. SERVICE_VERSION is the image tag,
+      # so traces and metrics carry the revision that produced them.
+      env {
+        name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+        value = var.otel_exporter_endpoint
+      }
+      env {
+        name  = "OTEL_EXPORTER_OTLP_HEADERS"
+        value = var.otel_exporter_headers
+      }
+      env {
+        name  = "SERVICE_VERSION"
+        value = var.image_url
+      }
     }
   }
 }

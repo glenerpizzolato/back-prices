@@ -86,4 +86,6 @@ jobs:
             -var="sefaz_token=${{ secrets.SEFAZ_TOKEN }}" \
             -var="deepseek_api_key=${{ secrets.DEEPSEEK_API_KEY }}" \
             -var="discord_webhook=${{ secrets.DISCORD_WEBHOOK }}" \
-            -var="discord_alerts_webhook=${{ secrets.DISCORD_WEBHOOK_ALERTS }}"
+            -var="discord_alerts_webhook=${{ secrets.DISCORD_WEBHOOK_ALERTS }}" \
+            -var="otel_exporter_endpoint=${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}" \
+            -var="otel_exporter_headers=${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}"

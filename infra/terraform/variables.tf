@@ -59,3 +59,16 @@ variable "discord_alerts_webhook" {
   sensitive   = true
   default     = ""
 }
+
+variable "otel_exporter_endpoint" {
+  description = "OTLP/HTTP endpoint that receives traces, metrics and logs. Use the one from the stack's OpenTelemetry page (e.g. https://otlp-gateway-prod-sa-east-1.grafana.net/otlp). Empty disables telemetry."
+  type        = string
+  default     = ""
+}
+
+variable "otel_exporter_headers" {
+  description = "Headers for the OTLP endpoint, as KV pairs (Grafana Cloud: Authorization=Basic <base64(instanceID:token)>)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
