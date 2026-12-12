@@ -19,7 +19,9 @@ import (
 	"github.com/glenerpizzolato/back-prices/internal/router"
 	"github.com/glenerpizzolato/back-prices/internal/store"
 	"github.com/glenerpizzolato/back-prices/internal/tasks"
+	"github.com/glenerpizzolato/back-prices/internal/telemetry"
 	"github.com/glenerpizzolato/lib-core/notify"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func main() {
@@ -29,9 +31,38 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Build the stdout handler explicitly: the telemetry fan-out needs a
+	// concrete handler, and wrapping slog's default handler would loop through
+	// the standard log package (see internal/telemetry.Setup).
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})).
 		With("service", cfg.ServiceName, "env", cfg.Env)
 	slog.SetDefault(logger)
+	logHandler := logger.Handler()
+
+	// Telemetry is opt-in: without OTEL_EXPORTER_OTLP_ENDPOINT it is a no-op
+	// and the service keeps logging to stdout only. Setup must run before the
+	// handler is built so otelhttp uses the global tracer and meter providers.
+	shutdownTelemetry, err := telemetry.Setup(context.Background(), telemetry.Options{
+		Service: cfg.ServiceName,
+		Env:     cfg.Env,
+		Version: os.Getenv("SERVICE_VERSION"),
+	}, logHandler)
+	if err != nil {
+		slog.Warn("telemetry disabled", "error", err)
+	} else if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
+		slog.Info("telemetry enabled", "endpoint", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := shutdownTelemetry(ctx); err != nil {
+			slog.Warn("telemetry shutdown error", "error", err)
+		}
+	}()
+
+	// Keep referencing the default logger: Setup may have wrapped it with the
+	// OTLP fan-out above.
+	logger = slog.Default()
 
 	pool, err := db.Connect(context.Background(), cfg.DatabaseURL)
 	if err != nil {
@@ -72,7 +103,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%s", cfg.Port),
-		Handler:           router.NewRouter(cfg, sefazClient, watchItems, checker, enqueuer),
+		Handler:           otelhttp.NewHandler(router.NewRouter(cfg, sefazClient, watchItems, checker, enqueuer), cfg.ServiceName),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      alerts.CheckTimeout + 30*time.Second,
