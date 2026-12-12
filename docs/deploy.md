@@ -171,8 +171,10 @@ Em **Settings > Secrets and variables > Actions**, no environment `prd` (o workf
 | `DEEPSEEK_API_KEY` | chave do DeepSeek (vazia desliga o filtro por LLM) |
 | `DISCORD_WEBHOOK` | webhook do canal de alertas de preço |
 | `DISCORD_WEBHOOK_ALERTS` | webhook do canal de alertas operacionais (401 da SEFAZ) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | endpoint OTLP/HTTP do Grafana Cloud (vazio desliga a telemetria; ver [`observability.md`](observability.md)) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Basic <base64(Instance ID:token)>` do gateway OTLP |
 
-O `deploy.yml` passa `DATABASE_URL`, `SEFAZ_TOKEN`, `DEEPSEEK_API_KEY`, `DISCORD_WEBHOOK` e `DISCORD_WEBHOOK_ALERTS` ao Terraform como `-var`; o provider e a SA do WIF ficam só na autenticação do workflow.
+O `deploy.yml` passa `DATABASE_URL`, `SEFAZ_TOKEN`, `DEEPSEEK_API_KEY`, `DISCORD_WEBHOOK`, `DISCORD_WEBHOOK_ALERTS`, `OTEL_EXPORTER_OTLP_ENDPOINT` e `OTEL_EXPORTER_OTLP_HEADERS` ao Terraform como `-var`; o provider e a SA do WIF ficam só na autenticação do workflow.
 
 ## 10. Primeiro deploy e validação
 

@@ -240,6 +240,9 @@ curl -X POST http://localhost:8080/v1/watch-items/check
 | `GCP_PROJECT_ID` | — | Projeto do Cloud Tasks usado pela rota de cron; sem ele (e fora de produção) a rota só loga o envio |
 | `GCP_LOCATION` | `us-central1` | Região da fila do Cloud Tasks |
 | `SERVICE_URL` | — | URL do serviço, alvo e audience do token OIDC da task; o Terraform preenche com a URL determinística |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Endpoint OTLP/HTTP do Grafana Cloud (card OpenTelemetry da stack); vazio desliga traces, métricas e logs |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | Header do gateway OTLP (`Authorization=Basic <base64(Instance ID:token)>`); é segredo |
+| `SERVICE_VERSION` | — | Versão do serviço nos traces/métricas; o Terraform preenche com a tag da imagem |
 
 A janela de busca (`latitude`, `longitude`, `radius_km`, `days`), os limites de itens e concorrência, os timeouts e o modelo do DeepSeek **não** são variáveis de ambiente: a janela é dinâmica, por requisição (o padrão de desenvolvimento fica em `internal/clients/sefaz/offers.go`), e os limites, timeouts e o modelo são constantes no código (`sefaz.DefaultTimeout`, `deepseek.DefaultTimeout`, `deepseek.DefaultModel` e `alerts.CheckTimeout`).
 
@@ -253,6 +256,12 @@ O provisionamento único no GCP (APIs, SAs, Artifact Registry, bucket de state, 
 - `deploy.yml`: manual (`workflow_dispatch`) → WIF, imagem no Artifact Registry e `terraform apply` que provisiona o Cloud Run.
 
 O `SEFAZ_TOKEN` expira em ~1 h e hoje é env var do Cloud Run: atualize o secret e redeploy (detalhes em [`docs/deploy.md`](docs/deploy.md#12-token-do-govbr-expira-em-1-h)). Quando vence, o check responde `502` e o alerta de 401 cai no `DISCORD_WEBHOOK_ALERTS`.
+
+## Observabilidade (Grafana Cloud)
+
+A telemetria é **opcional** e vem desligada: sem `OTEL_EXPORTER_OTLP_ENDPOINT` o serviço loga só no stdout (Cloud Logging), e nenhum dado sai. Configurado, ele envia **traces** (cada requisição HTTP pelo `otelhttp`), **métricas** (runtime Go: heap, GC, goroutines, e duração/contagem das requisições) e **logs** (tudo que passa pelo `slog`, espelhado do stdout) para o **Grafana Cloud Free** via OTLP/HTTP.
+
+Local: preencha as duas variáveis no `.env`. Produção: crie os secrets `OTEL_EXPORTER_OTLP_ENDPOINT` e `OTEL_EXPORTER_OTLP_HEADERS` no environment `prd` do GitHub; o `deploy.yml` os passa ao Terraform, que injeta no Cloud Run. O passo a passo (stack, Instance ID, access policy token, dashboard e problemas comuns) está em [`docs/observability.md`](docs/observability.md), e `./scripts/check-telemetry.sh` valida endpoint e credencial mandando um span de teste.
 
 ## Estrutura
 
@@ -270,9 +279,12 @@ internal/handlers/watchitems.go        CRUD de /v1/watch-items, rota de check e 
 internal/tasks/tasks.go                enfileira o check no Cloud Tasks (ou log-only fora de produção)
 internal/router/                       rotas e limite de concorrência
 internal/store/watchitems.go           persistência dos itens monitorados
+internal/telemetry/telemetry.go        traces, métricas e logs por OTLP (opt-in)
 docs/bruno/                            coleção Bruno (abra a pasta docs/bruno)
 docs/deploy.md                         provisionamento GCP, secrets e deploy
+docs/observability.md                  Grafana Cloud: stack, token e como conferir
 docs/readme/                           capturas usadas neste README
+scripts/check-telemetry.sh             diagnóstico do endpoint/credencial OTLP
 infra/terraform/                       Cloud Run privado, SA do app, fila do Cloud Tasks e IAM
 .github/workflows/                     build.yml (build/test/vet) e deploy.yml (manual)
 docker-compose.yml                     Postgres local
